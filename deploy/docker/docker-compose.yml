@@ -1,0 +1,220 @@
+version: '3.8'
+
+services:
+  # ============================ PostgreSQL ============================
+  # 主关系型数据库：存储租户、用户、元数据、SQL 历史等核心业务数据
+  postgres:
+    image: postgres:16-alpine
+    container_name: datahub-postgres
+    environment:
+      POSTGRES_DB: datahub
+      POSTGRES_USER: datahub
+      POSTGRES_PASSWORD: datahub123
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ../sql/init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - datahub-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U datahub"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ============================ Redis ============================
+  # 缓存与会话存储：Sa-Token 会话、热点数据缓存、限流计数等
+  redis:
+    image: redis:7-alpine
+    container_name: datahub-redis
+    command: redis-server --requirepass datahub123 --appendonly yes
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - datahub-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ============================ Zookeeper ============================
+  # Kafka 协调服务：为 Kafka 提供集群元数据与选举协调（KRaft 之外的经典方案）
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: datahub-zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+    volumes:
+      - zookeeper_data:/var/lib/zookeeper/data
+      - zookeeper_log:/var/lib/zookeeper/log
+    networks:
+      - datahub-network
+
+  # ============================ Kafka ============================
+  # 消息队列：承载血缘采集、审计日志、异步任务等事件流
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: datahub-kafka
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    networks:
+      - datahub-network
+
+  # ============================ Elasticsearch ============================
+  # 全文检索引擎：用于元数据搜索、SQL 历史检索、日志检索等场景
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.11.0
+    container_name: datahub-elasticsearch
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    ports:
+      - "9200:9200"
+      - "9300:9300"
+    volumes:
+      - elasticsearch_data:/usr/share/elasticsearch/data
+    networks:
+      - datahub-network
+
+  # ============================ etcd ============================
+  # Milvus 的元数据存储：保存 Collection、Partition、Index 等向量库元信息
+  etcd:
+    image: quay.io/coreos/etcd:v3.5.5
+    container_name: datahub-etcd
+    environment:
+      ETCD_AUTO_COMPACTION_MODE: revision
+      ETCD_AUTO_COMPACTION_RETENTION: "1000"
+      ETCD_QUOTA_BACKEND_BYTES: "4294967296"
+      ETCD_LISTEN_CLIENT_URLS: http://0.0.0.0:2379
+      ETCD_ADVERTISE_CLIENT_URLS: http://etcd:2379
+    ports:
+      - "2379:2379"
+    volumes:
+      - etcd_data:/etcd
+    networks:
+      - datahub-network
+
+  # ============================ MinIO ============================
+  # 对象存储：Milvus 的段文件存储，同时可作为通用文件/数据湖对象存储
+  minio:
+    image: minio/minio:RELEASE.2023-03-24T21-41-23Z
+    container_name: datahub-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    networks:
+      - datahub-network
+
+  # ============================ Milvus ============================
+  # 向量数据库：存储语义检索所需的 Embedding 向量，支撑 AI Copilot 上下文检索
+  milvus:
+    image: milvusdb/milvus:v2.4.0
+    container_name: datahub-milvus
+    command: ["milvus", "run", "standalone"]
+    depends_on:
+      - etcd
+      - minio
+    environment:
+      ETCD_ENDPOINTS: etcd:2379
+      MINIO_ADDRESS: minio:9000
+    ports:
+      - "19530:19530"
+      - "9091:9091"
+    volumes:
+      - milvus_data:/var/lib/milvus
+    networks:
+      - datahub-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+
+  # ============================ ClickHouse ============================
+  # 列式 OLAP 数据库：用于大数据量分析查询与指标统计
+  # 注意：minio 已占用宿主机 9000，ClickHouse TCP 端口改用 9004 映射到容器内 9000
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.3
+    container_name: datahub-clickhouse
+    environment:
+      CLICKHOUSE_DB: default
+      CLICKHOUSE_USER: default
+      CLICKHOUSE_PASSWORD: clickhouse
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    ports:
+      - "8123:8123"
+      - "9004:9000"
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+    networks:
+      - datahub-network
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+
+  # ============================ DolphinScheduler ============================
+  # 任务调度平台：编排数据同步、ETL、元数据采集等周期性任务（standalone 单节点模式）
+  dolphinscheduler:
+    image: apache/dolphinscheduler-standalone-server:3.2.0
+    container_name: datahub-dolphinscheduler
+    depends_on:
+      - postgres
+      - zookeeper
+    ports:
+      - "12345:12345"
+      - "5601:5601"
+    environment:
+      DS_DB_TYPE: postgresql
+      DS_DB_HOST: postgres
+      DS_DB_PORT: "5432"
+      DS_DB_USER: postgres
+      DS_DB_PASSWORD: postgres
+      DS_DB_DATABASE: dolphinscheduler
+    volumes:
+      - dolphinscheduler_logs:/opt/dolphinscheduler/logs
+    networks:
+      - datahub-network
+
+volumes:
+  postgres_data:
+  redis_data:
+  zookeeper_data:
+  zookeeper_log:
+  kafka_data:
+  elasticsearch_data:
+  etcd_data:
+  minio_data:
+  milvus_data:
+  clickhouse_data:
+  dolphinscheduler_logs:
+
+networks:
+  datahub-network:
+    driver: bridge

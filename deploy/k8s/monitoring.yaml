@@ -1,0 +1,331 @@
+# ============================================================
+# monitoring.yaml
+# Phase 7.2 监控告警：Prometheus + Grafana + Alertmanager
+#
+# 包含：
+#   1. Prometheus：指标采集与存储
+#   2. Grafana：可视化面板
+#   3. Alertmanager：告警通知（可选）
+#
+# 采集目标：
+#   - backend:8080/api/actuator/prometheus
+#   - ai-service:8081/ai/actuator/prometheus
+#   - postgres/redis/milvus 等中间件（需额外 exporter）
+#
+# 使用：
+#   kubectl apply -f monitoring.yaml
+# ============================================================
+---
+# Prometheus 配置 ConfigMap
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  namespace: datahub
+  labels:
+    app.kubernetes.io/name: prometheus
+    app.kubernetes.io/part-of: datahub
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 15s
+      evaluation_interval: 15s
+      external_labels:
+        cluster: datahub
+
+    # 告警规则文件
+    rule_files:
+      - /etc/prometheus/rules/*.yml
+
+    # 告警通知
+    alerting:
+      alertmanagers:
+        - static_configs:
+            - targets:
+                - alertmanager:9093
+
+    scrape_configs:
+      # 采集 backend
+      - job_name: 'datahub-backend'
+        metrics_path: '/api/actuator/prometheus'
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: ['datahub']
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+            regex: backend
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+            action: keep
+            regex: true
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+            action: replace
+            target_label: __metrics_path__
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_port, __meta_kubernetes_pod_ip]
+            regex: (.+);(.+)
+            action: replace
+            target_label: __address__
+            replacement: $2:$1
+
+      # 采集 ai-service
+      - job_name: 'datahub-ai-service'
+        metrics_path: '/ai/actuator/prometheus'
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: ['datahub']
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+            regex: ai-service
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+            action: keep
+            regex: true
+
+      # 自带 Prometheus 自监控
+      - job_name: 'prometheus'
+        static_configs:
+          - targets: ['localhost:9090']
+
+  rules.yml: |
+    groups:
+      - name: datahub-alerts
+        rules:
+          # 服务可用性告警
+          - alert: ServiceDown
+            expr: up == 0
+            for: 1m
+            labels:
+              severity: critical
+            annotations:
+              summary: "服务 {{ $labels.job }} 不可用"
+              description: "{{ $labels.instance }} 已离线超过 1 分钟"
+
+          # JVM 内存告警
+          - alert: HighJvmMemoryUsage
+            expr: jvm_memory_used_bytes{area="heap"} / jvm_memory_max_bytes{area="heap"} > 0.85
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "JVM 堆内存使用率 > 85%"
+              description: "{{ $labels.application }} 堆内存持续高位"
+
+          # AI 调用高延迟告警
+          - alert: AiCallHighLatency
+            expr: histogram_quantile(0.99, rate(datahub_ai_call_duration_seconds_bucket[5m])) > 10
+            for: 2m
+            labels:
+              severity: warning
+            annotations:
+              summary: "AI 调用 P99 延迟 > 10s"
+              description: "AI 调用延迟过高，可能模型超时或限流"
+
+          # AI 调用失败率告警
+          - alert: AiCallFailureRate
+            expr: rate(datahub_ai_calls_total{success="false"}[5m]) / rate(datahub_ai_calls_total[5m]) > 0.2
+            for: 5m
+            labels:
+              severity: critical
+            annotations:
+              summary: "AI 调用失败率 > 20%"
+
+---
+# Prometheus PVC（持久化存储）
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: prometheus-data
+  namespace: datahub
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 20Gi
+
+---
+# Prometheus Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+  namespace: datahub
+  labels:
+    app.kubernetes.io/name: prometheus
+    app.kubernetes.io/part-of: datahub
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: prometheus
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: prometheus
+    spec:
+      serviceAccountName: prometheus
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v2.54.0
+          args:
+            - "--config.file=/etc/prometheus/prometheus.yml"
+            - "--storage.tsdb.path=/prometheus"
+            - "--storage.tsdb.retention.time=15d"
+            - "--web.enable-lifecycle"
+          ports:
+            - containerPort: 9090
+              name: web
+          volumeMounts:
+            - name: config
+              mountPath: /etc/prometheus
+              readOnly: true
+            - name: data
+              mountPath: /prometheus
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              cpu: 1000m
+              memory: 2Gi
+      volumes:
+        - name: config
+          configMap:
+            name: prometheus-config
+        - name: data
+          persistentVolumeClaim:
+            claimName: prometheus-data
+
+---
+# Prometheus Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+  namespace: datahub
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: prometheus
+  ports:
+    - port: 9090
+      targetPort: 9090
+      name: web
+
+---
+# Grafana PVC
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: grafana-data
+  namespace: datahub
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+
+---
+# Grafana Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana
+  namespace: datahub
+  labels:
+    app.kubernetes.io/name: grafana
+    app.kubernetes.io/part-of: datahub
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: grafana
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: grafana
+    spec:
+      containers:
+        - name: grafana
+          image: grafana/grafana:11.2.0
+          env:
+            - name: GF_SECURITY_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: datahub-secret
+                  key: GRAFANA_ADMIN_PASSWORD
+                  optional: true
+            - name: GF_INSTALL_PLUGINS
+              value: ""
+          ports:
+            - containerPort: 3000
+              name: web
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/grafana
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 1Gi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: grafana-data
+
+---
+# Grafana Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana
+  namespace: datahub
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: grafana
+  ports:
+    - port: 3000
+      targetPort: 3000
+      name: web
+
+---
+# ServiceAccount for Prometheus（K8s SD 需要）
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: prometheus
+  namespace: datahub
+---
+# ClusterRole + Binding for Prometheus
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: prometheus
+rules:
+  - apiGroups: [""]
+    resources: ["nodes", "services", "endpoints", "pods"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get"]
+  - nonResourceURLs: ["/metrics"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: prometheus
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: prometheus
+subjects:
+  - kind: ServiceAccount
+    name: prometheus
+    namespace: datahub

@@ -1,0 +1,89 @@
+# ============== Java / Maven ==============
+target/
+*.class
+*.jar
+*.war
+*.ear
+*.nar
+*.zip
+*.tar.gz
+*.rar
+hs_err_pid*
+replay_pid*
+
+# Maven
+.mvn/
+mvnw
+mvnw.cmd
+!.mvn/wrapper/maven-wrapper.jar
+
+# ============== Node / NPM ==============
+node_modules/
+dist/
+dist-ssr/
+*.local
+.npm
+.cache
+.parcel-cache
+.eslintcache
+.stylelintcache
+
+# ============== IDE / Editor ==============
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.project
+.classpath
+.settings/
+*.iml
+*.ipr
+*.iws
+
+# ============== OS ==============
+Thumbs.db
+.DS_Store
+Desktop.ini
+$RECYCLE.BIN/
+*.lnk
+
+# ============== Logs ==============
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# ============== Environment / Secrets ==============
+.env
+.env.*
+!.env.example
+application-local.yml
+application-dev.yml
+secrets/
+*.pem
+*.key
+*.crt
+
+# ============== Database / Data ==============
+*.db
+*.sqlite
+*.sqlite3
+pgdata/
+esdata/
+mongodata/
+mysql-data/
+
+# ============== Coverage ==============
+coverage/
+*.lcov
+.nyc_output/
+
+# ============== Temp ==============
+tmp/
+temp/
+*.tmp
+*.bak

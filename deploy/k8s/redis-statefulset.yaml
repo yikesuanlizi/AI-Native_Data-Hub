@@ -1,0 +1,103 @@
+# ============================================================
+# redis-statefulset.yaml
+# Redis 缓存：使用 StatefulSet 保证持久化。
+# 包含：
+#   - Headless Service
+#   - 普通 Service（redis:6379）
+#   - StatefulSet（PVC 5Gi，端口 6379）
+# ============================================================
+
+# ---- Headless Service ----
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-headless
+  namespace: datahub
+  labels:
+    app.kubernetes.io/name: redis
+    app.kubernetes.io/part-of: datahub
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: redis
+  ports:
+    - port: 6379
+      name: redis
+---
+# ---- 普通 Service ----
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: datahub
+  labels:
+    app.kubernetes.io/name: redis
+    app.kubernetes.io/part-of: datahub
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: redis
+  ports:
+    - port: 6379
+      targetPort: 6379
+      name: redis
+---
+# ---- StatefulSet ----
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: redis
+  namespace: datahub
+  labels:
+    app.kubernetes.io/name: redis
+    app.kubernetes.io/part-of: datahub
+spec:
+  serviceName: redis-headless
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: redis
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: redis
+        app.kubernetes.io/part-of: datahub
+    spec:
+      containers:
+        - name: redis
+          image: redis:7
+          ports:
+            - containerPort: 6379
+              name: redis
+          # 开启 AOF 持久化，数据落盘到 PVC
+          command: ["redis-server", "--appendonly", "yes"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          # 就绪探针：ping redis
+          readinessProbe:
+            exec:
+              command: ["redis-cli", "ping"]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["redis-cli", "ping"]
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+  # ---- 持久卷声明模板：5Gi ----
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 5Gi

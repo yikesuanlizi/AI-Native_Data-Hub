@@ -1,0 +1,194 @@
+server:
+  port: 8080
+  tomcat:
+    threads:
+      max: 200
+      min-spare: 10
+
+spring:
+  application:
+    name: data-hub-backend
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    url: jdbc:postgresql://localhost:5432/dataphub?useUnicode=true&characterEncoding=utf8
+    username: dataphub
+    password: dataphub123
+    # Phase 7.3 HikariCP 连接池优化
+    hikari:
+      maximum-pool-size: 30
+      minimum-idle: 10
+      idle-timeout: 600000
+      max-lifetime: 1800000
+      connection-timeout: 30000
+      connection-test-query: SELECT 1
+      pool-name: DataHubHikariPool
+      leak-detection-threshold: 60000
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      database: 0
+      timeout: 3000ms
+      lettuce:
+        pool:
+          max-active: 50
+          max-idle: 20
+          min-idle: 5
+          max-wait: 5000ms
+    # Phase 7.5 Elasticsearch 客户端
+    elasticsearch:
+      client:
+        endpoints:
+          - http://localhost:9200
+        connection-timeout: 5s
+        socket-timeout: 30s
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: GMT+8
+    serialization:
+      write-dates-as-timestamps: false
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+  global-config:
+    db-config:
+      id-type: assign_id
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+
+sa-token:
+  token-name: Authorization
+  timeout: 86400
+  active-timeout: -1
+  is-concurrent: true
+  is-share: true
+  token-style: uuid
+  is-log: false
+  dao:
+    type: redis
+
+datahub:
+  aes-key: ${DATAHUB_AES_KEY:please-change-aes-key-to-your-own-32chars}
+  tenant:
+    ignore-tables:
+      - sys_tenant
+      - sys_user
+      - sys_role
+      - sys_permission
+      - sys_user_role
+      - sys_role_permission
+      - ai_model_provider
+  ai:
+    enabled: false
+    default-provider: openai
+    default-model: gpt-4o-mini
+    strategy:
+      cache-ttl: 3600
+      enable-rules: true
+      enable-small-model: false
+      small-model-threshold: 0.7
+    skills:
+      sql-generate:
+        enabled: true
+      sql-explain:
+        enabled: true
+      sql-optimize:
+        enabled: true
+      data-analysis:
+        enabled: true
+  # Phase 7.3 缓存配置
+  cache:
+    default-ttl-minutes: 30
+    ttls:
+      aiSkillCache: 60
+      metadataCache: 30
+      modelConfigCache: 10
+      userPermissionsCache: 15
+      datasourceCache: 10
+      ragContextCache: 5
+  # Phase 7.3 异步线程池配置
+  executors:
+    ai:
+      core: 2
+      max: 8
+      queue: 100
+      prefix: "ai-"
+    rag:
+      core: 2
+      max: 8
+      queue: 200
+      prefix: "rag-"
+    logPool:
+      core: 2
+      max: 4
+      queue: 500
+      prefix: "log-"
+    mcp:
+      core: 2
+      max: 8
+      queue: 100
+      prefix: "mcp-"
+  # Phase 7.4 安全配置
+  security:
+    rate-limit-enabled: true
+    audit-log-enabled: true
+    global-qps: 20
+    path-limits:
+      - path: /api/ai/chat
+        qps: 5
+      - path: /api/ai/skill
+        qps: 5
+      - path: /api/ai/knowledge/ask
+        qps: 3
+      - path: /api/ai/multi-agent
+        qps: 2
+      - path: /api/sqlstudio/execute
+        qps: 5
+    rate-limit-exempt-paths:
+      - /actuator
+      - /swagger-ui
+      - /v3/api-docs
+      - /api/auth/login
+      - /api/auth/captcha
+  # Phase 7.5 日志中心配置
+  log:
+    es-enabled: true
+    index-name: log_record
+    reindex-batch-size: 500
+
+logging:
+  level:
+    com.dataphub: debug
+    org.springframework.web: info
+
+# Phase 7.2 监控：actuator + prometheus
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus,env,loggers
+      base-path: /actuator
+  endpoint:
+    health:
+      show-details: when-authorized
+      probes:
+        enabled: true
+    prometheus:
+      enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+        datahub.ai.call.duration: true
+        datahub.rag.retrieval.duration: true
+        datahub.sql.execute.duration: true
+      percentiles:
+        http.server.requests: 0.5,0.9,0.99

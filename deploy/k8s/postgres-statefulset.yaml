@@ -1,0 +1,118 @@
+# ============================================================
+# postgres-statefulset.yaml
+# PostgreSQL 数据库：使用 StatefulSet 保证数据持久化与稳定网络标识。
+# 包含：
+#   - Headless Service（用于 StatefulSet 稳定网络标识）
+#   -普通 Service（集群内访问 postgres:5432）
+#   - StatefulSet（PVC 10Gi，端口 5432）
+# ============================================================
+
+# ---- Headless Service：StatefulSet 必需，提供稳定 pod DNS ----
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-headless
+  namespace: datahub
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: datahub
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: postgres
+  ports:
+    - port: 5432
+      name: postgres
+---
+# ---- 普通 Service：集群内通过 postgres:5432 访问 ----
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: datahub
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: datahub
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: postgres
+  ports:
+    - port: 5432
+      targetPort: 5432
+      name: postgres
+---
+# ---- StatefulSet ----
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: datahub
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: datahub
+spec:
+  serviceName: postgres-headless
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: postgres
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: postgres
+        app.kubernetes.io/part-of: datahub
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16
+          ports:
+            - containerPort: 5432
+              name: postgres
+          env:
+            - name: POSTGRES_DB
+              valueFrom:
+                configMapKeyRef:
+                  name: datahub-config
+                  key: POSTGRES_DB
+            - name: POSTGRES_USER
+              valueFrom:
+                configMapKeyRef:
+                  name: datahub-config
+                  key: POSTGRES_USER
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: datahub-secret
+                  key: POSTGRES_PASSWORD
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+          # 就绪探针：pg_isready 检查数据库是否可连
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "datahub", "-d", "datahub"]
+            initialDelaySeconds: 10
+            periodSeconds: 5
+          # 存活探针
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-U", "datahub", "-d", "datahub"]
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 1000m
+              memory: 1Gi
+  # ---- 持久卷声明模板：10Gi ----
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 10Gi

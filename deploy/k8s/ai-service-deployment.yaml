@@ -1,0 +1,152 @@
+# ============================================================
+# ai-service-deployment.yaml
+# DataHub AI 服务（Spring Boot + AgentScope）
+#   - Deployment：2 副本（AI 调用多为长连接，副本数按并发量调整）
+#   - Service：ClusterIP 8081，集群内通过 ai-service:8081 访问
+#   - 就绪/存活探针：访问 /ai/actuator/health（context-path=/ai）
+#   - 资源：AI 调用对内存敏感，给 1Gi~3Gi
+#
+# 注意：镜像名 datahub/ai-service 为占位，需替换为实际镜像仓库地址。
+# ============================================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: ai-service
+  namespace: datahub
+  labels:
+    app.kubernetes.io/name: ai-service
+    app.kubernetes.io/part-of: datahub
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: ai-service
+  ports:
+    - port: 8081
+      targetPort: 8081
+      name: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ai-service
+  namespace: datahub
+  labels:
+    app.kubernetes.io/name: ai-service
+    app.kubernetes.io/part-of: datahub
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ai-service
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ai-service
+        app.kubernetes.io/part-of: datahub
+      annotations:
+        # prometheus 采集注解（Phase 7.2 监控）
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8081"
+        prometheus.io/path: "/ai/actuator/prometheus"
+    spec:
+      containers:
+        - name: ai-service
+          image: datahub/ai-service:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8081
+              name: http
+          # 从 ConfigMap 注入非敏感环境变量
+          envFrom:
+            - configMapRef:
+                name: datahub-config
+          # 从 Secret 注入敏感环境变量
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: datahub-secret
+                  key: POSTGRES_PASSWORD
+            - name: SA_TOKEN_JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: datahub-secret
+                  key: SA_TOKEN_JWT_SECRET
+            - name: DATAHUB_AES_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: datahub-secret
+                  key: DATAHUB_AES_KEY
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: datahub-secret
+                  key: REDIS_PASSWORD
+            - name: MILVUS_HOST
+              valueFrom:
+                configMapRef:
+                  name: datahub-config
+                  key: MILVUS_HOST
+            # AI 模型 API Key 通过 Secret 注入（避免明文）
+            - name: AI_MODEL_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: datahub-secret
+                  key: AI_MODEL_API_KEY
+                  optional: true
+          # 就绪探针
+          readinessProbe:
+            httpGet:
+              path: /ai/actuator/health
+              port: 8081
+            initialDelaySeconds: 40
+            periodSeconds: 10
+            failureThreshold: 6
+          # 存活探针
+          livenessProbe:
+            httpGet:
+              path: /ai/actuator/health
+              port: 8081
+            initialDelaySeconds: 90
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 300m
+              memory: 1Gi
+            limits:
+              cpu: 2000m
+              memory: 3Gi
+          volumeMounts:
+            - name: ai-logs
+              mountPath: /app/logs
+      volumes:
+        - name: ai-logs
+          emptyDir: {}
+---
+# HPA：根据 CPU 使用率自动扩缩容（2~6 副本）
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ai-service-hpa
+  namespace: datahub
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: ai-service
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 80

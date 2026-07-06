@@ -1,0 +1,61 @@
+# ============================================================
+# ingress.yaml
+# DataHub 统一入口 Ingress，基于路径路由：
+#   /        → frontend:80
+#   /api     → backend:8080   （backend context-path=/api，直接透传）
+#   /ai      → ai-service:8081（ai-service context-path=/ai，直接透传）
+#
+# 兼容 nginx-ingress 与 traefik：
+#   - 使用标准 networking.k8s.io/v1 Ingress 资源
+#   - 通过 ingressClassName 指定控制器（nginx 或 traefik）
+#   - 不做 path rewrite，保留原始前缀交给后端 context-path 处理
+#
+# 使用前请确认集群已安装 Ingress 控制器，并根据实际情况修改：
+#   1. ingressClassName（nginx / traefik）
+#   2. host（替换为你的域名，或删除 host 用 IP 访问）
+# ============================================================
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: datahub-ingress
+  namespace: datahub
+  labels:
+    app.kubernetes.io/part-of: datahub
+  annotations:
+    # nginx-ingress：支持大文件上传与长连接
+    nginx.ingress.kubernetes.io/proxy-body-size: "500m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "600"
+    # traefik 兼容注解（如使用 traefik 会忽略上面 nginx 注解）
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+spec:
+  # 根据集群实际 Ingress 控制器选择：nginx 或 traefik
+  ingressClassName: nginx
+  rules:
+    - host: datahub.local
+      http:
+        paths:
+          # /api → backend
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: backend
+                port:
+                  number: 8080
+          # /ai → ai-service
+          - path: /ai
+            pathType: Prefix
+            backend:
+              service:
+                name: ai-service
+                port:
+                  number: 8081
+          # / → frontend（放最后，避免覆盖上面更具体的前缀）
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80

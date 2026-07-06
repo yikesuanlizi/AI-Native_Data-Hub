@@ -1,0 +1,111 @@
+# ============================================================
+# backend-deployment.yaml
+# DataHub 后端主服务（Spring Boot）
+#   - Deployment：2 副本，保证高可用
+#   - Service：ClusterIP 8080，集群内通过 backend:8080 访问
+#   - 就绪/存活探针：访问 /api/actuator/health（context-path=/api）
+#
+# 注意：镜像名 datahub/backend 为占位，需替换为实际镜像仓库地址。
+# ============================================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  namespace: datahub
+  labels:
+    app.kubernetes.io/name: backend
+    app.kubernetes.io/part-of: datahub
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: backend
+  ports:
+    - port: 8080
+      targetPort: 8080
+      name: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: datahub
+  labels:
+    app.kubernetes.io/name: backend
+    app.kubernetes.io/part-of: datahub
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: backend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: backend
+        app.kubernetes.io/part-of: datahub
+    spec:
+      containers:
+        - name: backend
+          image: datahub/backend:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+              name: http
+          # 从 ConfigMap 注入非敏感环境变量
+          envFrom:
+            - configMapRef:
+                name: datahub-config
+          # 从 Secret 注入敏感环境变量
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: datahub-secret
+                  key: POSTGRES_PASSWORD
+            - name: SA_TOKEN_JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: datahub-secret
+                  key: SA_TOKEN_JWT_SECRET
+            - name: DATAHUB_AES_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: datahub-secret
+                  key: DATAHUB_AES_KEY
+            - name: MINIO_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: datahub-secret
+                  key: MINIO_SECRET_KEY
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: datahub-secret
+                  key: REDIS_PASSWORD
+            - name: CLICKHOUSE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: datahub-secret
+                  key: CLICKHOUSE_PASSWORD
+          # 就绪探针：pod 可接收流量前检查健康
+          readinessProbe:
+            httpGet:
+              path: /api/actuator/health
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            failureThreshold: 6
+          # 存活探针：失败会重启容器
+          livenessProbe:
+            httpGet:
+              path: /api/actuator/health
+              port: 8080
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              cpu: 1000m
+              memory: 2Gi
