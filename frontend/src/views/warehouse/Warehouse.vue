@@ -9,10 +9,10 @@
 
     <div class="card-wrapper">
       <el-tabs v-model="activeLayer" @tab-change="handleLayerChange">
-        <el-tab-pane label="ODS 原始层" name="ods" />
-        <el-tab-pane label="DWD 明细层" name="dwd" />
-        <el-tab-pane label="DWS 汇总层" name="dws" />
-        <el-tab-pane label="ADS 应用层" name="ads" />
+        <el-tab-pane label="ODS 原始层" name="ODS" />
+        <el-tab-pane label="DWD 明细层" name="DWD" />
+        <el-tab-pane label="DWS 汇总层" name="DWS" />
+        <el-tab-pane label="ADS 应用层" name="ADS" />
         <el-tab-pane label="DDL 历史" name="ddl" />
       </el-tabs>
 
@@ -38,16 +38,14 @@
 
         <el-table :data="modelList" v-loading="modelLoading" stripe>
           <el-table-column prop="modelName" label="模型名称" min-width="160" />
-          <el-table-column prop="tableName" label="物理表名" min-width="160" />
-          <el-table-column prop="layer" label="分层" width="100">
+          <el-table-column prop="targetTable" label="物理表名" min-width="160" />
+          <el-table-column prop="layerType" label="分层" width="100">
             <template #default="{ row }">
-              <el-tag size="small" :type="getLayerType(row.layer)">
-                {{ getLayerLabel(row.layer) }}
+              <el-tag size="small" :type="getLayerType(row.layerType)">
+                {{ getLayerLabel(row.layerType) }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column prop="domain" label="业务域" width="120" />
-          <el-table-column prop="owner" label="负责人" width="120" />
           <el-table-column prop="status" label="状态" width="100">
             <template #default="{ row }">
               <el-tag :type="getModelStatusType(row.status)" size="small">
@@ -153,32 +151,20 @@
             </el-form-item>
           </el-col>
           <el-col :span="12">
-            <el-form-item label="物理表名" prop="tableName">
-              <el-input v-model="form.tableName" placeholder="如: dwd_user_log" />
+            <el-form-item label="物理表名" prop="targetTable">
+              <el-input v-model="form.targetTable" placeholder="如: dwd_user_log" />
             </el-form-item>
           </el-col>
         </el-row>
         <el-row :gutter="12">
           <el-col :span="12">
-            <el-form-item label="分层" prop="layer">
-              <el-select v-model="form.layer" placeholder="请选择分层" style="width: 100%">
-                <el-option label="ODS 原始层" value="ods" />
-                <el-option label="DWD 明细层" value="dwd" />
-                <el-option label="DWS 汇总层" value="dws" />
-                <el-option label="ADS 应用层" value="ads" />
+            <el-form-item label="分层" prop="layerType">
+              <el-select v-model="form.layerType" placeholder="请选择分层" style="width: 100%">
+                <el-option label="ODS 原始层" value="ODS" />
+                <el-option label="DWD 明细层" value="DWD" />
+                <el-option label="DWS 汇总层" value="DWS" />
+                <el-option label="ADS 应用层" value="ADS" />
               </el-select>
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="业务域">
-              <el-input v-model="form.domain" placeholder="如: 用户域" />
-            </el-form-item>
-          </el-col>
-        </el-row>
-        <el-row :gutter="12">
-          <el-col :span="12">
-            <el-form-item label="负责人">
-              <el-input v-model="form.owner" placeholder="负责人姓名" />
             </el-form-item>
           </el-col>
           <el-col :span="12">
@@ -238,7 +224,7 @@ import {
   pageWarehouseDdlHistory
 } from '@/api/warehouse'
 
-const activeLayer = ref<string>('ods')
+const activeLayer = ref<string>('ODS')
 
 // ============ 模型列表 ============
 const modelLoading = ref(false)
@@ -249,14 +235,14 @@ const modelQuery = reactive({
   pageNum: 1,
   pageSize: 10,
   keyword: '',
-  layer: 'ods',
+  layerType: 'ODS',
   status: '' as number | string
 })
 
 async function fetchModels() {
   modelLoading.value = true
   try {
-    const params = { ...modelQuery, layer: activeLayer.value !== 'ddl' ? activeLayer.value : 'ods' }
+    const params = { ...modelQuery, layerType: activeLayer.value !== 'ddl' ? activeLayer.value : 'ODS' }
     const res: any = await pageWarehouses(params)
     if (res.code === 200 && res.data) {
       modelList.value = res.data.records || []
@@ -278,20 +264,22 @@ function handleLayerChange(name: any) {
   if (name === 'ddl') {
     fetchDdlHistory()
   } else {
-    modelQuery.layer = name
+    modelQuery.layerType = name
     modelQuery.pageNum = 1
     fetchModels()
   }
 }
 
 function getLayerLabel(layer: string) {
-  const map: Record<string, string> = { ods: 'ODS', dwd: 'DWD', dws: 'DWS', ads: 'ADS' }
-  return map[layer] || layer?.toUpperCase()
+  const key = (layer || '').toUpperCase()
+  const map: Record<string, string> = { ODS: 'ODS', DWD: 'DWD', DWS: 'DWS', ADS: 'ADS' }
+  return map[key] || key
 }
 
 function getLayerType(layer: string) {
-  const map: Record<string, string> = { ods: 'info', dwd: 'primary', dws: 'warning', ads: 'success' }
-  return map[layer] || ''
+  const key = (layer || '').toUpperCase()
+  const map: Record<string, string> = { ODS: 'info', DWD: 'primary', DWS: 'warning', ADS: 'success' }
+  return map[key] || ''
 }
 
 function getModelStatusLabel(status: number) {
@@ -313,10 +301,8 @@ const isEdit = ref(false)
 const form = reactive({
   id: null as number | null,
   modelName: '',
-  tableName: '',
-  layer: 'ods',
-  domain: '',
-  owner: '',
+  targetTable: '',
+  layerType: 'ODS',
   status: 0,
   fieldConfig: '',
   ddl: '',
@@ -325,8 +311,8 @@ const form = reactive({
 
 const formRules = {
   modelName: [{ required: true, message: '请输入模型名称', trigger: 'blur' }],
-  tableName: [{ required: true, message: '请输入物理表名', trigger: 'blur' }],
-  layer: [{ required: true, message: '请选择分层', trigger: 'change' }]
+  targetTable: [{ required: true, message: '请输入物理表名', trigger: 'blur' }],
+  layerType: [{ required: true, message: '请选择分层', trigger: 'change' }]
 }
 
 function handleAdd() {
@@ -335,10 +321,8 @@ function handleAdd() {
   Object.assign(form, {
     id: null,
     modelName: '',
-    tableName: '',
-    layer: activeLayer.value === 'ddl' ? 'ods' : activeLayer.value,
-    domain: '',
-    owner: '',
+    targetTable: '',
+    layerType: activeLayer.value === 'ddl' ? 'ODS' : activeLayer.value,
     status: 0,
     fieldConfig: '',
     ddl: '',
@@ -356,10 +340,8 @@ async function handleEdit(row: any) {
       Object.assign(form, {
         id: res.data.id,
         modelName: res.data.modelName,
-        tableName: res.data.tableName,
-        layer: res.data.layer,
-        domain: res.data.domain || '',
-        owner: res.data.owner || '',
+        targetTable: res.data.targetTable,
+        layerType: res.data.layerType,
         status: res.data.status ?? 0,
         fieldConfig: res.data.fieldConfig ? JSON.stringify(res.data.fieldConfig, null, 2) : '',
         ddl: res.data.ddl || '',

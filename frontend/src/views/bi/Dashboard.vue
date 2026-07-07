@@ -35,7 +35,7 @@
       </div>
     </div>
 
-    <div v-if="!viewingDashboard" class="dashboard-grid">
+    <div v-if="!viewingDashboard" class="dashboard-grid" v-loading="listLoading">
       <div
         v-for="item in filteredDashboards"
         :key="item.code"
@@ -106,82 +106,28 @@ import {
 } from '@element-plus/icons-vue'
 import DashboardPreview from '@/components/DashboardPreview.vue'
 import { dashboardLayouts } from '@/mock/dashboardLayouts'
+import { pageDashboards } from '@/api/bi'
 
 const searchKeyword = ref('')
 const activeCategory = ref('sales')
 const viewingDashboard = ref(false)
-const currentDashboard = ref('sales_overview')
+const currentDashboard = ref('')
 const loading = ref(false)
+const listLoading = ref(false)
 const refreshInterval = ref('0')
 let refreshTimer: number | null = null
 
-const categories = [
-  {
-    key: 'sales',
-    name: '销售分析',
-    icon: 'DataAnalysis',
-    color: '#0ea5e9',
-    dashboards: [
-      { code: 'sales_overview', name: '销售数据总览', description: '全面展示销售核心指标与趋势', chartCount: 8, viewCount: 1256, owner: '张三', updateTime: '2024-01-15' },
-      { code: 'sales_channel', name: '销售渠道分析', description: '各渠道销售表现对比分析', chartCount: 6, viewCount: 892, owner: '李四', updateTime: '2024-01-14' },
-      { code: 'sales_region', name: '区域销售分析', description: '各区域销售数据分布与对比', chartCount: 7, viewCount: 756, owner: '王五', updateTime: '2024-01-13' }
-    ]
-  },
-  {
-    key: 'operation',
-    name: '运营分析',
-    icon: 'TrendCharts',
-    color: '#14b8a6',
-    dashboards: [
-      { code: 'operation_user', name: '用户运营分析', description: '用户增长、活跃与留存分析', chartCount: 9, viewCount: 2341, owner: '赵六', updateTime: '2024-01-15' },
-      { code: 'operation_traffic', name: '流量运营分析', description: '网站流量来源与转化分析', chartCount: 7, viewCount: 1567, owner: '钱七', updateTime: '2024-01-14' },
-      { code: 'operation_activity', name: '活动运营分析', description: '营销活动效果追踪分析', chartCount: 6, viewCount: 987, owner: '孙八', updateTime: '2024-01-12' }
-    ]
-  },
-  {
-    key: 'finance',
-    name: '财务分析',
-    icon: 'Coin',
-    color: '#f59e0b',
-    dashboards: [
-      { code: 'finance_revenue', name: '营收分析', description: '收入构成与增长趋势分析', chartCount: 7, viewCount: 1823, owner: '周九', updateTime: '2024-01-15' },
-      { code: 'finance_cost', name: '成本分析', description: '成本结构与控制分析', chartCount: 6, viewCount: 1234, owner: '吴十', updateTime: '2024-01-14' },
-      { code: 'finance_profit', name: '利润分析', description: '利润构成与利润率分析', chartCount: 8, viewCount: 1567, owner: '郑一', updateTime: '2024-01-13' }
-    ]
-  },
-  {
-    key: 'data_governance',
-    name: '数据治理',
-    icon: 'Management',
-    color: '#8b5cf6',
-    dashboards: [
-      { code: 'quality_overview', name: '数据质量总览', description: '数据质量监控与问题分析', chartCount: 8, viewCount: 2134, owner: '王二', updateTime: '2024-01-15' },
-      { code: 'quality_rule', name: '质量规则分析', description: '质量规则执行情况统计', chartCount: 6, viewCount: 876, owner: '李三', updateTime: '2024-01-14' },
-      { code: 'quality_trend', name: '质量趋势分析', description: '数据质量变化趋势追踪', chartCount: 5, viewCount: 654, owner: '张四', updateTime: '2024-01-13' }
-    ]
-  },
-  {
-    key: 'platform',
-    name: '平台监控',
-    icon: 'Monitor',
-    color: '#ef4444',
-    dashboards: [
-      { code: 'platform_overview', name: '平台运行总览', description: '数据平台整体运行状态', chartCount: 9, viewCount: 3456, owner: '赵五', updateTime: '2024-01-15' },
-      { code: 'etl_monitor', name: 'ETL任务监控', description: 'ETL任务执行情况监控', chartCount: 7, viewCount: 2345, owner: '钱六', updateTime: '2024-01-14' },
-      { code: 'resource_usage', name: '资源使用分析', description: '计算存储资源使用情况', chartCount: 6, viewCount: 1234, owner: '孙七', updateTime: '2024-01-13' }
-    ]
-  },
-  {
-    key: 'asset',
-    name: '资产分析',
-    icon: 'OfficeBuilding',
-    color: '#ec4899',
-    dashboards: [
-      { code: 'asset_overview', name: '数据资产总览', description: '数据资产整体规模与分布', chartCount: 8, viewCount: 1876, owner: '周八', updateTime: '2024-01-15' },
-      { code: 'asset_category', name: '资产分类分析', description: '按业务域分类的资产统计', chartCount: 6, viewCount: 987, owner: '吴九', updateTime: '2024-01-14' },
-      { code: 'asset_usage', name: '资产使用分析', description: '数据资产访问与使用情况', chartCount: 7, viewCount: 765, owner: '郑十', updateTime: '2024-01-13' }
-    ]
-  }
+// 仪表盘列表（来自后端 API）
+const dashboardList = ref<any[]>([])
+
+// 分类静态配置
+const categoryConfig = [
+  { key: 'sales', name: '销售分析', icon: 'DataAnalysis', color: '#0ea5e9' },
+  { key: 'operation', name: '运营分析', icon: 'TrendCharts', color: '#14b8a6' },
+  { key: 'finance', name: '财务分析', icon: 'Coin', color: '#f59e0b' },
+  { key: 'data_governance', name: '数据治理', icon: 'Management', color: '#8b5cf6' },
+  { key: 'platform', name: '平台监控', icon: 'Monitor', color: '#ef4444' },
+  { key: 'asset', name: '资产分析', icon: 'OfficeBuilding', color: '#ec4899' }
 ]
 
 const iconMap: Record<string, any> = {
@@ -195,8 +141,57 @@ const iconMap: Record<string, any> = {
   Clock
 }
 
+// 根据 dashboard_code 推断分类（DB 无 category 字段，前端按编码关键字归类）
+function inferCategory(code: string): string {
+  const c = (code || '').toLowerCase()
+  if (c.includes('sale') || c.includes('customer') || c.includes('revenue')) return 'sales'
+  if (c.includes('finance') || c.includes('cost') || c.includes('profit')) return 'finance'
+  if (c.includes('quality') || c.includes('governance')) return 'data_governance'
+  if (c.includes('platform') || c.includes('etl') || c.includes('resource') || c.includes('ops') || c.includes('sys')) return 'platform'
+  if (c.includes('asset') || c.includes('supply') || c.includes('inventory')) return 'asset'
+  return 'operation'
+}
+
+// 解析 layout_json 中的图表数量
+function parseLayoutChartCount(layoutJson: string | null | undefined): number {
+  if (!layoutJson) return 0
+  try {
+    const arr = JSON.parse(layoutJson)
+    return Array.isArray(arr) ? arr.length : 0
+  } catch {
+    return 0
+  }
+}
+
+// 格式化时间
+function formatTime(t: any): string {
+  if (!t) return ''
+  return String(t).replace('T', ' ').substring(0, 19)
+}
+
+// 分类（带仪表盘列表，数据来自后端）
+const categories = computed(() => {
+  return categoryConfig.map(cfg => ({
+    ...cfg,
+    dashboards: dashboardList.value
+      .filter(d => inferCategory(d.dashboardCode) === cfg.key)
+      .map(d => ({
+        id: d.id,
+        code: d.dashboardCode,
+        name: d.dashboardName,
+        description: d.description || '',
+        chartCount: parseLayoutChartCount(d.layoutJson),
+        viewCount: 0,
+        owner: '系统',
+        updateTime: formatTime(d.updateTime),
+        layoutJson: d.layoutJson,
+        status: d.status
+      }))
+  }))
+})
+
 const currentCategory = computed(() => {
-  return categories.find(c => c.key === activeCategory.value)
+  return categories.value.find(c => c.key === activeCategory.value)
 })
 
 const filteredDashboards = computed(() => {
@@ -212,7 +207,7 @@ const filteredDashboards = computed(() => {
 })
 
 const currentDashboardInfo = computed(() => {
-  for (const cat of categories) {
+  for (const cat of categories.value) {
     const found = cat.dashboards.find(d => d.code === currentDashboard.value)
     if (found) return found
   }
@@ -220,16 +215,27 @@ const currentDashboardInfo = computed(() => {
 })
 
 const currentLayout = computed(() => {
+  const info = currentDashboardInfo.value
+  // 优先使用后端 layout_json
+  if (info && info.layoutJson) {
+    try {
+      const layout = JSON.parse(info.layoutJson)
+      if (Array.isArray(layout) && layout.length > 0) return layout
+    } catch {
+      // 解析失败，fallback 到 mock
+    }
+  }
+  // fallback 到前端 mock
   return dashboardLayouts[currentDashboard.value] || []
 })
 
 function getCatColor(category: string) {
-  const cat = categories.find(c => c.key === category)
+  const cat = categoryConfig.find(c => c.key === category)
   return cat?.color || '#0ea5e9'
 }
 
 function getCatIcon(category: string) {
-  const cat = categories.find(c => c.key === category)
+  const cat = categoryConfig.find(c => c.key === category)
   return cat?.icon || 'DataAnalysis'
 }
 
@@ -246,11 +252,26 @@ function closeDashboard() {
   viewingDashboard.value = false
 }
 
-function refreshCurrent() {
-  loading.value = true
-  setTimeout(() => {
+async function loadDashboards() {
+  listLoading.value = true
+  try {
+    const res: any = await pageDashboards({ pageNum: 1, pageSize: 100, status: 1 })
+    dashboardList.value = res?.data?.records || []
+  } catch (e) {
+    dashboardList.value = []
+  } finally {
+    listLoading.value = false
+  }
+}
+
+async function refreshCurrent() {
+  if (viewingDashboard.value) {
+    loading.value = true
+    await loadDashboards()
     loading.value = false
-  }, 500)
+  } else {
+    await loadDashboards()
+  }
 }
 
 function setupRefreshTimer() {
@@ -267,6 +288,7 @@ function setupRefreshTimer() {
 }
 
 onMounted(() => {
+  loadDashboards()
   setupRefreshTimer()
 })
 

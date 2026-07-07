@@ -112,7 +112,7 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'ai-center',
         name: 'AiCenter',
-        component: () => import('@/views/aiconfig/AiConfig.vue'),
+        component: () => import('@/views/ai-center/ModelConfig.vue'),
         meta: { title: 'AI 配置中心', icon: 'Cpu' }
       },
       {

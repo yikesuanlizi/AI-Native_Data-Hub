@@ -8,7 +8,9 @@ import com.dataphub.common.PageResult;
 import com.dataphub.common.ResultCode;
 import com.dataphub.common.TenantContext;
 import com.dataphub.system.entity.AiModelConfig;
+import com.dataphub.system.entity.AiModelProvider;
 import com.dataphub.system.mapper.AiModelConfigMapper;
+import com.dataphub.system.mapper.AiModelProviderMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -27,6 +29,7 @@ import java.util.List;
 public class AiModelConfigService {
 
     private final AiModelConfigMapper aiModelConfigMapper;
+    private final AiModelProviderMapper aiModelProviderMapper;
 
     public PageResult<AiModelConfig> list(int pageNum, int pageSize, String provider, String modelType) {
         LambdaQueryWrapper<AiModelConfig> wrapper = new LambdaQueryWrapper<>();
@@ -163,6 +166,23 @@ public class AiModelConfigService {
         List<AiModelConfig> list = aiModelConfigMapper.selectList(wrapper);
         list.forEach(c -> c.setApiKey(null));
         return list;
+    }
+
+    public List<AiModelProvider> listProviders() {
+        LambdaQueryWrapper<AiModelProvider> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(AiModelProvider::getStatus, 1);
+        wrapper.orderByAsc(AiModelProvider::getId);
+        return aiModelProviderMapper.selectList(wrapper);
+    }
+
+    public void setDefault(Long id) {
+        AiModelConfig config = aiModelConfigMapper.selectById(id);
+        if (config == null) {
+            throw new BusinessException(ResultCode.MODEL_CONFIG_NOT_FOUND);
+        }
+        clearDefault();
+        config.setIsDefault(1);
+        aiModelConfigMapper.updateById(config);
     }
 
     public List<AiModelConfig> listByTenant(Long tenantId) {

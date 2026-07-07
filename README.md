@@ -90,7 +90,7 @@ npm install
 npm run dev
 ```
 
-访问前端：http://localhost:5173
+访问前端：http://localhost:3000
 访问后端 Swagger：http://localhost:8080/swagger-ui.html
 
 > 默认账号/密码：admin / admin123（请在生产环境修改）

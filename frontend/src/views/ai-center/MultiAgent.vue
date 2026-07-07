@@ -208,37 +208,46 @@ async function handleSubmitTask() {
   initAgentFlow()
 
   try {
-    const res: any = await startMultiAgentTask(taskForm)
-    if (res.code === 200 && res.data) {
-      const data = res.data
-      currentTaskId.value = data.taskId || data.id || ''
-      // 渲染各 Agent 执行结果
-      const steps = data.steps || data.agentResults || []
-      for (let i = 0; i < agentFlow.value.length; i++) {
-        const agent = agentFlow.value[i]
-        const matched = steps.find((s: any) => s.agentKey === agent.key || s.agent === agent.key)
-        if (matched) {
-          agent.status = matched.status === 'failed' ? 'failed' : 'success'
-          agent.output = matched.output || matched.result || matched.message
-          agent.duration = matched.duration
-        } else {
-          agent.status = 'success'
-        }
+    // 将 taskName/description 组合为 query，适配后端 /orchestrate 的 { query } 协议
+    const query = [taskForm.taskName, taskForm.description]
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .join('\n')
+    const res: any = await startMultiAgentTask({ query })
+    const raw = res.data
+    const isString = typeof raw === 'string'
+    // 后端 /orchestrate 返回 R<String>，data 为编排结果文本
+    currentTaskId.value = isString
+      ? `task-${Date.now()}`
+      : (raw?.taskId || raw?.id || `task-${Date.now()}`)
+    // 渲染各 Agent 执行结果
+    const steps = isString ? [] : (raw?.steps || raw?.agentResults || [])
+    for (let i = 0; i < agentFlow.value.length; i++) {
+      const agent = agentFlow.value[i]
+      const matched = steps.find((s: any) => s.agentKey === agent.key || s.agent === agent.key)
+      if (matched) {
+        agent.status = matched.status === 'failed' ? 'failed' : 'success'
+        agent.output = matched.output || matched.result || matched.message
+        agent.duration = matched.duration
+      } else {
+        agent.status = 'success'
       }
-      taskResult.value = data.finalResult || data.result || data.summary || ''
-      historyTasks.value.unshift({
-        taskId: currentTaskId.value,
-        taskName: taskForm.taskName,
-        description: taskForm.description,
-        status: data.status || 'success',
-        createTime: new Date().toLocaleString(),
-        result: taskResult.value
-      })
-      if (historyTasks.value.length > 20) {
-        historyTasks.value = historyTasks.value.slice(0, 20)
-      }
-      ElMessage.success('任务执行完成')
     }
+    taskResult.value = isString
+      ? raw
+      : (raw?.finalResult || raw?.result || raw?.summary || '')
+    historyTasks.value.unshift({
+      taskId: currentTaskId.value,
+      taskName: taskForm.taskName,
+      description: taskForm.description,
+      status: isString ? 'success' : (raw?.status || 'success'),
+      createTime: new Date().toLocaleString(),
+      result: taskResult.value
+    })
+    if (historyTasks.value.length > 20) {
+      historyTasks.value = historyTasks.value.slice(0, 20)
+    }
+    ElMessage.success('任务执行完成')
   } catch (e) {
     // 标记当前 agent 失败
     agentFlow.value.forEach((a) => {
@@ -246,6 +255,7 @@ async function handleSubmitTask() {
         a.status = 'failed'
       }
     })
+    ElMessage.error('任务执行失败，请稍后重试或检查 AI 服务配置')
   } finally {
     submitting.value = false
   }
@@ -300,9 +310,18 @@ function getAgentStatusType(status: string) {
   return map[status] || 'info'
 }
 
+// 简易 HTML 过滤，移除 <script>、on* 事件属性、<iframe>，规避 v-html XSS 风险
+function sanitizeHtml(html: string): string {
+  return html
+    .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<\/?script[^>]*>/gi, '')
+    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/<iframe[^>]*>[\s\S]*?<\/iframe>/gi, '')
+}
+
 function renderMarkdown(md: string) {
   if (!md) return ''
-  return md
+  const html = md
     .replace(/^### (.+)$/gm, '<h3>$1</h3>')
     .replace(/^## (.+)$/gm, '<h2>$1</h2>')
     .replace(/^# (.+)$/gm, '<h1>$1</h1>')
@@ -313,6 +332,7 @@ function renderMarkdown(md: string) {
     .replace(/(<li>[\s\S]*?<\/li>)/g, '<ul>$1</ul>')
     .replace(/\n{2,}/g, '</p><p>')
     .replace(/\n/g, '<br/>')
+  return sanitizeHtml(html)
 }
 
 onMounted(() => {

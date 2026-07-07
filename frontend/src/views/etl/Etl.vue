@@ -31,7 +31,7 @@
           @current-change="handlePipelineSelect"
           style="width: 100%"
         >
-          <el-table-column prop="name" label="Pipeline 名称" min-width="140" />
+          <el-table-column prop="pipelineName" label="Pipeline 名称" min-width="140" />
           <el-table-column prop="status" label="状态" width="100">
             <template #default="{ row }">
               <el-tag :type="getPipelineStatusType(row.status)" size="small">
@@ -73,7 +73,7 @@
         <div class="panel-title">
           <span>节点列表</span>
           <span v-if="currentPipeline" class="current-name">
-            当前：{{ currentPipeline.name }}
+            当前：{{ currentPipeline.pipelineName }}
           </span>
         </div>
 
@@ -130,14 +130,23 @@
         :rules="pipelineFormRules"
         label-width="100px"
       >
-        <el-form-item label="名称" prop="name">
-          <el-input v-model="pipelineForm.name" placeholder="请输入 Pipeline 名称" />
+        <el-form-item label="名称" prop="pipelineName">
+          <el-input v-model="pipelineForm.pipelineName" placeholder="请输入 Pipeline 名称" />
+        </el-form-item>
+        <el-form-item label="编码" prop="pipelineCode">
+          <el-input v-model="pipelineForm.pipelineCode" placeholder="英文编码，唯一" />
         </el-form-item>
         <el-form-item label="描述">
           <el-input v-model="pipelineForm.description" type="textarea" :rows="2" placeholder="选填" />
         </el-form-item>
+        <el-form-item label="源数据源 ID">
+          <el-input-number v-model="pipelineForm.datasourceId" :min="1" controls-position="right" style="width: 100%" />
+        </el-form-item>
+        <el-form-item label="目标数据源 ID">
+          <el-input-number v-model="pipelineForm.targetDatasourceId" :min="1" controls-position="right" style="width: 100%" />
+        </el-form-item>
         <el-form-item label="调度 Cron">
-          <el-input v-model="pipelineForm.cronExpression" placeholder="如: 0 0 2 * * ?" />
+          <el-input v-model="pipelineForm.scheduleCron" placeholder="如: 0 0 2 * * ?" />
         </el-form-item>
         <el-form-item label="状态">
           <el-switch v-model="pipelineForm.status" :active-value="1" :inactive-value="0" />
@@ -287,14 +296,18 @@ const pipelineIsEdit = ref(false)
 
 const pipelineForm = reactive({
   id: null as number | null,
-  name: '',
+  pipelineName: '',
+  pipelineCode: '',
   description: '',
-  cronExpression: '',
+  datasourceId: null as number | null,
+  targetDatasourceId: null as number | null,
+  scheduleCron: '',
   status: 1
 })
 
 const pipelineFormRules = {
-  name: [{ required: true, message: '请输入 Pipeline 名称', trigger: 'blur' }]
+  pipelineName: [{ required: true, message: '请输入 Pipeline 名称', trigger: 'blur' }],
+  pipelineCode: [{ required: true, message: '请输入 Pipeline 编码', trigger: 'blur' }]
 }
 
 function handleAddPipeline() {
@@ -302,9 +315,12 @@ function handleAddPipeline() {
   pipelineDialogTitle.value = '新增 Pipeline'
   Object.assign(pipelineForm, {
     id: null,
-    name: '',
+    pipelineName: '',
+    pipelineCode: '',
     description: '',
-    cronExpression: '',
+    datasourceId: null,
+    targetDatasourceId: null,
+    scheduleCron: '',
     status: 1
   })
   pipelineDialogVisible.value = true
@@ -318,9 +334,12 @@ async function handleEditPipeline(row: any) {
     if (res.code === 200 && res.data) {
       Object.assign(pipelineForm, {
         id: res.data.id,
-        name: res.data.name,
+        pipelineName: res.data.pipelineName,
+        pipelineCode: res.data.pipelineCode || '',
         description: res.data.description || '',
-        cronExpression: res.data.cronExpression || '',
+        datasourceId: res.data.datasourceId ?? null,
+        targetDatasourceId: res.data.targetDatasourceId ?? null,
+        scheduleCron: res.data.scheduleCron || '',
         status: res.data.status ?? 1
       })
     }
@@ -358,7 +377,7 @@ async function handleSubmitPipeline() {
 
 async function handleDeletePipeline(row: any) {
   try {
-    await ElMessageBox.confirm(`确定要删除 Pipeline "${row.name}" 吗？`, '提示', {
+    await ElMessageBox.confirm(`确定要删除 Pipeline "${row.pipelineName}" 吗？`, '提示', {
       type: 'warning',
       confirmButtonText: '确定',
       cancelButtonText: '取消'
@@ -379,7 +398,7 @@ async function handleDeletePipeline(row: any) {
 
 async function handleExecute(row: any) {
   try {
-    await ElMessageBox.confirm(`确定要立即执行 Pipeline "${row.name}" 吗？`, '提示', {
+    await ElMessageBox.confirm(`确定要立即执行 Pipeline "${row.pipelineName}" 吗？`, '提示', {
       type: 'warning',
       confirmButtonText: '执行',
       cancelButtonText: '取消'

@@ -16,6 +16,7 @@ import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
 import reactor.core.publisher.Flux;
@@ -30,6 +31,9 @@ public class AiController {
 
     private final AiRouter aiRouter;
     private final DashboardGenService dashboardGenService;
+
+    @Value("${datahub.ai.enabled:false}")
+    private boolean aiEnabled;
 
     @Autowired(required = false)
     private ReActAgent dataHubAgent;
@@ -82,7 +86,8 @@ public class AiController {
     @GetMapping("/strategy/status")
     public R<Map<String, Object>> getStrategyStatus() {
         return R.ok(Map.of(
-                "aiEnabled", dataHubAgent != null,
+                "aiEnabled", aiEnabled,
+                "agentReady", dataHubAgent != null,
                 "cacheEnabled", true,
                 "rulesEnabled", true,
                 "smallModelEnabled", false

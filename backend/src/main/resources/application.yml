@@ -86,7 +86,7 @@ datahub:
       - sys_role_permission
       - ai_model_provider
   ai:
-    enabled: false
+    enabled: true
     default-provider: openai
     default-model: gpt-4o-mini
     strategy:

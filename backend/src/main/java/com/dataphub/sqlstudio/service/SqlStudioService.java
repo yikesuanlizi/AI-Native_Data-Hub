@@ -52,12 +52,13 @@ public class SqlStudioService {
         try (Connection conn = DriverManager.getConnection(ds.getUrl(), ds.getUsername(), password);
              Statement stmt = conn.createStatement()) {
 
+            if (limit != null && limit > 0) {
+                stmt.setMaxRows(limit);
+            }
+
             boolean hasResultSet = stmt.execute(sqlTrimmed);
 
             if (hasResultSet) {
-                if (limit != null && limit > 0) {
-                    stmt.setMaxRows(limit);
-                }
                 try (ResultSet rs = stmt.getResultSet()) {
                     ResultSetMetaData metaData = rs.getMetaData();
                     int columnCount = metaData.getColumnCount();

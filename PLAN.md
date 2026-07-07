@@ -38,45 +38,44 @@
 ┌────────────────────────────▼────────────────────────────────────┐
 │                    API 网关层 (Spring Cloud Gateway)             │
 │              认证 / 路由 / 限流 / 多租户上下文                   │
-└──────┬──────────────────────────────────────────────┬───────────┘
-       │                                              │
-       │  Domain 业务请求                              │  AI 请求
-       │                                              │
-┌──────▼──────────────────┐                ┌──────────▼───────────┐
-│  Domain Service         │                │   AI Service         │
-│  (Spring Boot 3 + Java21)│  ◄─ HTTP ──►  │ (Spring Boot 3 +     │
-│                         │   只通过 API    │  AgentScope 2.0)     │
-│  ETL / Workflow /       │   调用业务能力  │                      │
-│  Warehouse / Metadata / │                │  AI Strategy 调度    │
-│  Catalog / Quality /    │                │  ├ 缓存命中          │
-│  Scheduler / BI /       │                │  ├ 规则 / 模板       │
-│  SQL Studio / Log /     │                │  ├ 小模型            │
-│  Auth / Tenant / System │                │  └ 大模型 + 降级     │
-└──────────┬──────────────┘                └──────────┬───────────┘
-           │                                          │
-           │  ┌──────────────────────────────────────┘
-           │  │
-           │  ▼
-           │  AI Layer（AgentScope 2.0）
-           │  ├ Planner Agent（任务规划）
-           │  ├ Copilot Agent（每个模块的 AI 助手）
-           │  ├ Workflow Agent（生成 ETL/调度 DAG）
-           │  └ Knowledge Agent（RAG 知识检索）
-           │  ├ Skills 仓库（原子 AI 能力）
-           │  ├ Memory（分层记忆：会话 / MEMORY.md / 长期）
-           │  ├ MCP 工具集成
-           │  └ Workspace（Markdown 工程底座）
-           │
-┌──────────▼──────────────────────────────────────────────────────┐
-│                       基础设施层                                 │
-│  PostgreSQL │ Redis │ Kafka │ Elasticsearch │ Milvus │          │
-│  MinIO │ ClickHouse │ DolphinScheduler                        │
-└─────────────────────────────────────────────────────────────────┘
+└──────┬───────────────────────────────────────────────────────────┘
+       │
+       │  Domain 业务请求 + AI 请求
+       │
+┌──────▼──────────────────────────────────────────────────────────┐
+│          Backend Service (Spring Boot 3 + Java 21)               │
+│          （AI 模块融合于 backend，无独立服务）                    │
+│                                                                  │
+│  ┌─────────────────────────┐    ┌─────────────────────────────┐ │
+│  │  Domain Service         │    │  AI Layer（AgentScope 2.0）  │ │
+│  │  com.dataphub.*         │◄──►│  com.dataphub.ai.*           │ │
+│  │  ETL / Workflow /       │ 进程│  AI Strategy 调度            │ │
+│  │  Warehouse / Metadata / │ 内调│  ├ 缓存命中                  │ │
+│  │  Catalog / Quality /    │ 用  │  ├ 规则 / 模板               │ │
+│  │  Scheduler / BI /       │     │  ├ 小模型                    │ │
+│  │  SQL Studio / Log /     │     │  └ 大模型 + 降级             │ │
+│  │  Auth / Tenant / System │     │                              │ │
+│  └──────────────┬──────────┘     │  ├ Planner Agent（任务规划） │ │
+│                 │                 │  ├ Copilot Agent（模块助手） │ │
+│                 │                 │  ├ Workflow Agent（生成 DAG）│ │
+│                 │                 │  ├ Knowledge Agent（RAG）    │ │
+│                 │                 │  ├ Skills 仓库（原子能力）   │ │
+│                 │                 │  ├ Memory（分层记忆）        │ │
+│                 │                 │  ├ MCP 工具集成              │ │
+│                 │                 │  └ Workspace（Markdown 底座）│ │
+│                 │                 └──────────────┬──────────────┘ │
+└─────────────────┼────────────────────────────────┼────────────────┘
+                  │                                │
+┌─────────────────▼────────────────────────────────▼────────────────┐
+│                       基础设施层                                  │
+│  PostgreSQL │ Redis │ Kafka │ Elasticsearch │ Milvus │           │
+│  MinIO │ ClickHouse │ DolphinScheduler                         │
+└──────────────────────────────────────────────────────────────────┘
 ```
 
 ### 关键设计原则
 
-1. **Domain Service 与 AI 层解耦**：AI 层只通过 Domain Service 的 API 调用业务能力，不直接访问数据库。AI 层故障不影响业务，AI 层可独立迭代/部署。
+1. **Domain 与 AI 解耦（同进程分层）**：AI 模块位于 `backend/src/main/java/com/dataphub/ai/`，与 Domain Service 在同一 Spring Boot 进程内，但通过 `MetadataTools` / `SqlExecuteTools` 等 Tool 接口调用业务能力，不直接访问数据库。AI 调用失败可降级到普通模式，业务流程不受影响。
 2. **多租户原生隔离**：基于 Sa-Token + MyBatis Plus 多租户拦截器，所有表带 `tenant_id`。AI 层的 AgentScope RuntimeContext 也支持 `org/user/agent/session` 多维度隔离。
 3. **大模型 API 配置化**：所有模型配置存数据库（`ai_model_config` 表），租户在设置界面自助配置 Provider / API Key / Base URL / Model / Temperature，后端启动时不依赖任何固定 Key。
 4. **虚拟线程**：Java 21 虚拟线程全开（`spring.threads.virtual.enabled=true`），高并发 IO 场景吞吐量提升数倍。
@@ -90,7 +89,7 @@
 | JDK | OpenJDK | 21 LTS | 虚拟线程 + Pattern Matching + Record |
 | 构建工具 | Maven | 3.9+ | 多模块管理 |
 | Domain Service | Spring Boot | 3.3.x | Java 21 原生支持 |
-| AI Service | Spring Boot + AgentScope | 3.3.x + 2.0.0-RC1 | 阿里 AgentScope Java，企业级 Multi-Agent |
+| AI Layer（融合于 backend） | Spring Boot + AgentScope | 3.3.x + 2.0.0-RC1 | 阿里 AgentScope Java，企业级 Multi-Agent；与 Domain 同进程 |
 | ORM | MyBatis Plus | 3.5.x | 多租户插件 + 代码生成 |
 | 数据库 | PostgreSQL | 15 | 主库 + 元数据 |
 | OLAP | ClickHouse | 24.x | 数据仓库 |
@@ -218,9 +217,9 @@
 | log | log_record | ES 日志查询 |
 | system | sys_config / sys_dict | 系统配置 |
 
-### 6.2 AI Service（ai-service 模块）
+### 6.2 AI Layer（backend/ai 模块）
 
-包结构：`com.dataphub.ai.{layer}`
+包结构：`com.dataphub.ai.{layer}`（位于 backend 模块内，与 Domain 同进程）
 
 #### 6.2.1 AI Strategy 层（`strategy`）
 - `AiRouter` —— 入口，根据请求类型选路
@@ -342,12 +341,12 @@ AI Mode 开启时：
 1. 管理员进入「AI 配置中心 → 模型管理」
 2. 新增模型配置：选 Provider / 填 API Key / Base URL / Model
 3. 点击"测试连接" → 后端发送一个 hello 请求验证
-4. 标记为默认 → AI Service 读取默认配置调用
+4. 标记为默认 → AI 模块（backend/ai）读取默认配置调用
 5. 支持配置多个模型，不同 Skill 可指定不同模型
 
 ### 解密
 - API Key 使用 AES 加密存储，密钥从环境变量 `DATAHUB_AES_KEY` 读取
-- AI Service 启动时加载到内存，定时刷新
+- backend 启动时加载到内存，定时刷新
 
 ---
 
@@ -360,10 +359,10 @@ AI-Native_Data-Hub/
 │   ├── architecture.md                # 架构详解
 │   ├── ai-strategy.md                 # AI Strategy 设计
 │   └── module-design.md               # 模块设计
-├── backend/                           # Domain Service (Spring Boot 3 + Java 21)
+├── backend/                           # Backend Service (Spring Boot 3 + Java 21，含 Domain + AI)
 │   ├── pom.xml
 │   └── src/main/java/com/dataphub/
-│       ├── DataHubApplication.java
+│       ├── DataHubApplication.java    # 唯一入口（Domain + AI 同进程）
 │       ├── common/                    # 公共（异常/响应/工具/拦截器）
 │       ├── auth/                      # 认证（Sa-Token + JWT）
 │       ├── tenant/                    # 多租户
@@ -378,20 +377,18 @@ AI-Native_Data-Hub/
 │       ├── bi/                        # 仪表盘
 │       ├── sqlstudio/                 # SQL 工作台
 │       ├── log/                       # 日志中心
-│       └── system/                    # 系统配置
-├── ai-service/                        # AI Layer (Spring Boot 3 + AgentScope 2.0)
-│   ├── pom.xml
-│   └── src/main/java/com/dataphub/ai/
-│       ├── AiServiceApplication.java
-│       ├── strategy/                  # AI Strategy 调度层
-│       ├── agents/                    # Agent 编排（AgentScope）
-│       ├── skills/                    # 原子 AI 能力
-│       ├── mcp/                       # MCP 工具集成
-│       ├── memory/                    # 记忆管理
-│       ├── knowledge/                 # 知识库
-│       ├── models/                    # LLM 模型管理
-│       ├── monitor/                   # AI 可观测性
-│       └── api/                       # API 路由
+│       ├── system/                    # 系统配置
+│       └── ai/                        # AI Layer（AgentScope 2.0）
+│           ├── strategy/              # AI Strategy 调度层
+│           ├── agent/                 # Agent 编排（AgentScope）
+│           ├── skills/                # 原子 AI 能力
+│           ├── mcp/                   # MCP 工具集成
+│           ├── rag/                   # 知识库 / RAG
+│           ├── models/                # LLM 模型管理
+│           ├── monitor/               # AI 可观测性
+│           ├── controller/            # AI / RAG / MCP / Monitor API 路由
+│           ├── config/                # Agent / Skill 自动注册配置
+│           └── tools/                 # Domain 能力 Tool（元数据 / SQL 执行）
 ├── frontend/                          # Vue3 + TS + Tailwind + Element Plus
 │   ├── package.json
 │   ├── vite.config.ts
@@ -408,8 +405,7 @@ AI-Native_Data-Hub/
 ├── deploy/
 │   ├── docker/
 │   │   ├── docker-compose.yml         # 全栈一键启动
-│   │   ├── backend/Dockerfile
-│   │   ├── ai-service/Dockerfile
+│   │   ├── backend/Dockerfile         # 后端镜像（含 AI 模块）
 │   │   └── frontend/Dockerfile
 │   └── k8s/                           # K8s 部署
 │       ├── namespace.yaml
@@ -418,7 +414,6 @@ AI-Native_Data-Hub/
 │       ├── postgres-statefulset.yaml
 │       ├── redis-statefulset.yaml
 │       ├── backend-deployment.yaml
-│       ├── ai-service-deployment.yaml
 │       ├── frontend-deployment.yaml
 │       └── ingress.yaml
 ├── scripts/
@@ -437,8 +432,7 @@ AI-Native_Data-Hub/
 - [x] 项目目录结构
 - [x] 总计划文档
 - [ ] Docker Compose（中间件）
-- [ ] backend pom.xml + 入口 + 配置
-- [ ] ai-service pom.xml + 入口 + 配置
+- [ ] backend pom.xml + 入口 + 配置（含 AI 模块 `com.dataphub.ai`）
 - [ ] frontend 脚手架（Vite + Vue3 + TW + EP）
 - [ ] 数据库初始化脚本（多租户表 + 模型配置表）
 - [ ] K8s 部署文件

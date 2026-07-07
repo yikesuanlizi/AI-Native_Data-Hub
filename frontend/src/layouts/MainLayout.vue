@@ -55,13 +55,19 @@
           </el-breadcrumb>
         </div>
         <div class="header-right">
-          <el-switch
-            v-model="aiModeEnabled"
-            active-text="AI模式"
-            inactive-text="规则模式"
-            @change="toggleAiMode"
-            class="ai-mode-switch"
-          />
+          <el-tooltip
+            :content="appStore.aiEnabled ? (appStore.agentReady ? 'AI 服务正常运行中' : 'AI 已启用，但 Agent 未就绪（需配置模型）') : 'AI 服务未启用（后端 datahub.ai.enabled=false）'"
+            placement="bottom"
+          >
+            <el-switch
+              v-model="aiModeEnabled"
+              active-text="AI模式"
+              inactive-text="规则模式"
+              @change="toggleAiMode"
+              class="ai-mode-switch"
+              :disabled="!appStore.aiEnabled"
+            />
+          </el-tooltip>
           <el-dropdown @command="handleCommand">
             <span class="user-info">
               <el-avatar :size="32" :src="userInfo?.avatar">
@@ -112,7 +118,7 @@ const appStore = useAppStore()
 const userStore = useUserStore()
 
 const sidebarCollapsed = computed(() => appStore.sidebarCollapsed)
-const aiModeEnabled = ref(appStore.aiModeEnabled)
+const aiModeEnabled = computed(() => appStore.aiModeEnabled)
 const userInfo = computed(() => userStore.userInfo)
 
 const menuGroups: MenuItem[] = [
@@ -196,7 +202,7 @@ function toggleSidebar() {
 
 function toggleAiMode() {
   appStore.toggleAiMode()
-  ElMessage.success(aiModeEnabled.value ? '已切换到 AI 模式' : '已切换到规则模式')
+  ElMessage.success(appStore.aiModeEnabled ? '已切换到 AI 模式' : '已切换到规则模式')
 }
 
 function handleCommand(command: string) {

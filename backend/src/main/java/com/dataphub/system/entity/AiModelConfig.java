@@ -3,6 +3,7 @@ package com.dataphub.system.entity;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.dataphub.common.BaseEntity;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
@@ -18,6 +19,7 @@ public class AiModelConfig extends BaseEntity {
     private String modelName;
     private String modelType;
     private String apiKey;
+    @JsonProperty("baseUrl")
     private String apiUrl;
     private String apiVersion;
     private Integer maxTokens;

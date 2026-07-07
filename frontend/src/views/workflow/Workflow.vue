@@ -21,17 +21,16 @@
               @keyup.enter="fetchDefinitions"
             />
             <el-select v-model="defQuery.status" placeholder="状态" clearable style="width: 140px">
-              <el-option label="草稿" value="0" />
-              <el-option label="已发布" value="1" />
-              <el-option label="已下线" value="2" />
+              <el-option label="草稿" :value="0" />
+              <el-option label="已发布" :value="1" />
             </el-select>
             <el-button type="primary" :icon="Search" @click="fetchDefinitions">查询</el-button>
             <el-button :icon="Refresh" @click="resetDefQuery">重置</el-button>
           </div>
 
           <el-table :data="defList" v-loading="defLoading" stripe>
-            <el-table-column prop="name" label="工作流名称" min-width="160" />
-            <el-table-column prop="code" label="编码" width="140" />
+            <el-table-column prop="wfName" label="工作流名称" min-width="160" />
+            <el-table-column prop="wfCode" label="编码" width="140" />
             <el-table-column prop="version" label="版本" width="80" />
             <el-table-column prop="status" label="状态" width="100">
               <template #default="{ row }">
@@ -40,7 +39,7 @@
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column prop="cronExpression" label="调度 Cron" width="160" />
+            <el-table-column prop="scheduleCron" label="调度 Cron" width="160" />
             <el-table-column prop="updateTime" label="更新时间" width="180" />
             <el-table-column label="操作" width="260" fixed="right">
               <template #default="{ row }">
@@ -145,21 +144,21 @@
         :rules="formRules"
         label-width="100px"
       >
-        <el-form-item label="名称" prop="name">
-          <el-input v-model="form.name" placeholder="请输入工作流名称" />
+        <el-form-item label="名称" prop="wfName">
+          <el-input v-model="form.wfName" placeholder="请输入工作流名称" />
         </el-form-item>
-        <el-form-item label="编码" prop="code">
-          <el-input v-model="form.code" placeholder="英文编码，唯一" />
+        <el-form-item label="编码" prop="wfCode">
+          <el-input v-model="form.wfCode" placeholder="英文编码，唯一" />
         </el-form-item>
         <el-form-item label="描述">
           <el-input v-model="form.description" type="textarea" :rows="2" placeholder="选填" />
         </el-form-item>
         <el-form-item label="调度 Cron">
-          <el-input v-model="form.cronExpression" placeholder="如: 0 0 2 * * ?" />
+          <el-input v-model="form.scheduleCron" placeholder="如: 0 0 2 * * ?" />
         </el-form-item>
         <el-form-item label="节点定义">
           <el-input
-            v-model="form.nodeConfig"
+            v-model="form.dagJson"
             type="textarea"
             :rows="6"
             placeholder="JSON 格式的节点定义（DAG）"
@@ -244,7 +243,7 @@ const defQuery = reactive({
   pageNum: 1,
   pageSize: 10,
   keyword: '',
-  status: ''
+  status: '' as number | string
 })
 
 async function fetchDefinitions() {
@@ -268,12 +267,12 @@ function resetDefQuery() {
 }
 
 function getDefStatusLabel(status: number) {
-  const map: Record<number, string> = { 0: '草稿', 1: '已发布', 2: '已下线' }
+  const map: Record<number, string> = { 0: '草稿', 1: '已发布' }
   return map[status] ?? '未知'
 }
 
 function getDefStatusType(status: number) {
-  const map: Record<number, string> = { 0: 'info', 1: 'success', 2: 'danger' }
+  const map: Record<number, string> = { 0: 'info', 1: 'success' }
   return map[status] ?? ''
 }
 
@@ -333,17 +332,17 @@ const isEdit = ref(false)
 
 const form = reactive({
   id: null as number | null,
-  name: '',
-  code: '',
+  wfName: '',
+  wfCode: '',
   description: '',
-  cronExpression: '',
-  nodeConfig: '',
+  scheduleCron: '',
+  dagJson: '',
   status: 0
 })
 
 const formRules = {
-  name: [{ required: true, message: '请输入工作流名称', trigger: 'blur' }],
-  code: [{ required: true, message: '请输入工作流编码', trigger: 'blur' }]
+  wfName: [{ required: true, message: '请输入工作流名称', trigger: 'blur' }],
+  wfCode: [{ required: true, message: '请输入工作流编码', trigger: 'blur' }]
 }
 
 function handleAdd() {
@@ -351,11 +350,11 @@ function handleAdd() {
   dialogTitle.value = '新增工作流'
   Object.assign(form, {
     id: null,
-    name: '',
-    code: '',
+    wfName: '',
+    wfCode: '',
     description: '',
-    cronExpression: '',
-    nodeConfig: '',
+    scheduleCron: '',
+    dagJson: '',
     status: 0
   })
   dialogVisible.value = true
@@ -369,11 +368,11 @@ async function handleEdit(row: any) {
     if (res.code === 200 && res.data) {
       Object.assign(form, {
         id: res.data.id,
-        name: res.data.name,
-        code: res.data.code,
+        wfName: res.data.wfName,
+        wfCode: res.data.wfCode,
         description: res.data.description || '',
-        cronExpression: res.data.cronExpression || '',
-        nodeConfig: res.data.nodeConfig ? JSON.stringify(res.data.nodeConfig, null, 2) : '',
+        scheduleCron: res.data.scheduleCron || '',
+        dagJson: res.data.dagJson ? (typeof res.data.dagJson === 'string' ? res.data.dagJson : JSON.stringify(res.data.dagJson, null, 2)) : '',
         status: res.data.status ?? 0
       })
     }
@@ -411,7 +410,7 @@ async function handleSubmit() {
 
 async function handleDelete(row: any) {
   try {
-    await ElMessageBox.confirm(`确定要删除工作流 "${row.name}" 吗？`, '提示', {
+    await ElMessageBox.confirm(`确定要删除工作流 "${row.wfName}" 吗？`, '提示', {
       type: 'warning',
       confirmButtonText: '确定',
       cancelButtonText: '取消'
@@ -428,7 +427,7 @@ async function handleDelete(row: any) {
 
 async function handlePublish(row: any) {
   try {
-    await ElMessageBox.confirm(`确定要发布工作流 "${row.name}" 吗？`, '提示', {
+    await ElMessageBox.confirm(`确定要发布工作流 "${row.wfName}" 吗？`, '提示', {
       type: 'warning',
       confirmButtonText: '发布',
       cancelButtonText: '取消'
@@ -445,7 +444,7 @@ async function handlePublish(row: any) {
 
 async function handleRun(row: any) {
   try {
-    await ElMessageBox.confirm(`确定要立即执行工作流 "${row.name}" 吗？`, '提示', {
+    await ElMessageBox.confirm(`确定要立即执行工作流 "${row.wfName}" 吗？`, '提示', {
       type: 'warning',
       confirmButtonText: '执行',
       cancelButtonText: '取消'

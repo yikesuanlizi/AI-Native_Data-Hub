@@ -22,7 +22,35 @@
           执行 (Ctrl+Enter)
         </el-button>
         <el-button :icon="Refresh" @click="handleFormat">格式化</el-button>
-        <el-button :icon="Clock" @click="historyVisible = true">历史记录</el-button>
+        <el-button :icon="Clock" @click="openHistory">历史记录</el-button>
+        <el-divider direction="vertical" v-if="aiModeEnabled && appStore.aiEnabled" />
+        <el-button
+          v-if="aiModeEnabled && appStore.aiEnabled"
+          type="success"
+          plain
+          @click="handleAiSkill('sql-explain')"
+          :loading="aiLoading && aiAction === 'sql-explain'"
+        >
+          AI 解释
+        </el-button>
+        <el-button
+          v-if="aiModeEnabled && appStore.aiEnabled"
+          type="warning"
+          plain
+          @click="handleAiSkill('sql-optimize')"
+          :loading="aiLoading && aiAction === 'sql-optimize'"
+        >
+          AI 优化
+        </el-button>
+        <el-button
+          v-if="aiModeEnabled && appStore.aiEnabled"
+          type="info"
+          plain
+          @click="handleAiSkill('sql-review')"
+          :loading="aiLoading && aiAction === 'sql-review'"
+        >
+          AI 审查
+        </el-button>
       </div>
     </div>
 
@@ -30,7 +58,9 @@
       <div class="sql-editor-panel">
         <div class="panel-header">
           <span class="panel-title">SQL 编辑器</span>
-          <span class="panel-tip">{{ aiModeEnabled ? 'AI 模式已开启 - 智能提示可用' : '规则模式' }}</span>
+          <span class="panel-tip">
+            {{ aiModeEnabled && appStore.aiEnabled ? 'AI 模式已开启 - 智能助手可用' : (appStore.aiEnabled ? '规则模式 - 可在顶部切换 AI 模式' : 'AI 服务未启用') }}
+          </span>
         </div>
         <textarea
           ref="editorRef"
@@ -49,53 +79,65 @@
         <el-tabs v-model="activeTab" class="result-tabs">
           <el-tab-pane label="查询结果" name="result">
             <div class="result-content" v-loading="executing">
-              <el-empty v-if="!resultData || resultData.length === 0" description="暂无数据" />
-              <el-table v-else :data="resultData" border size="small">
+              <div v-if="execResult" class="result-summary">
+                <el-tag :type="execResult.success ? 'success' : 'danger'" size="small">
+                  {{ execResult.success ? '成功' : '失败' }}
+                </el-tag>
+                <el-tag v-if="execResult.sqlType" size="small" type="info">{{ execResult.sqlType }}</el-tag>
+                <span v-if="execResult.success" class="result-meta">
+                  {{ execResult.message }} | 耗时 {{ execResult.executeTime }}ms
+                </span>
+                <span v-else class="result-error">{{ execResult.errorMessage }}</span>
+              </div>
+              <el-empty v-if="!execResult || !execResult.success || !execResult.rows || execResult.rows.length === 0" description="暂无数据" />
+              <el-table v-else :data="execResult.rows" border size="small" max-height="400">
                 <el-table-column
-                  v-for="col in resultColumns"
+                  v-for="col in execResult.columns"
                   :key="col"
                   :prop="col"
                   :label="col"
                   min-width="120"
+                  show-overflow-tooltip
                 />
               </el-table>
             </div>
-            <div v-if="resultInfo" class="result-info">
-              <el-tag size="small">{{ resultInfo }}</el-tag>
-            </div>
           </el-tab-pane>
           <el-tab-pane label="执行历史" name="history">
-            <el-table :data="execHistory" size="small">
-              <el-table-column prop="sqlText" label="SQL语句" min-width="300" show-overflow-tooltip />
-              <el-table-column prop="datasourceName" label="数据源" width="120" />
-              <el-table-column prop="costTime" label="耗时(ms)" width="100" />
-              <el-table-column prop="status" label="状态" width="80">
-                <template #default="{ row }">
-                  <el-tag :type="row.status === 1 ? 'success' : 'danger'" size="small">
-                    {{ row.status === 1 ? '成功' : '失败' }}
-                  </el-tag>
-                </template>
-              </el-table-column>
-              <el-table-column prop="createTime" label="时间" width="160" />
-            </el-table>
+            <div class="result-content" v-loading="historyLoading">
+              <el-empty v-if="historyList.length === 0" description="暂无历史记录" />
+              <el-table v-else :data="historyList" size="small">
+                <el-table-column prop="sqlContent" label="SQL语句" min-width="300" show-overflow-tooltip />
+                <el-table-column prop="sqlType" label="类型" width="80" />
+                <el-table-column prop="executeTime" label="耗时(ms)" width="100" />
+                <el-table-column prop="executeStatus" label="状态" width="80">
+                  <template #default="{ row }">
+                    <el-tag :type="row.executeStatus === 1 ? 'success' : 'danger'" size="small">
+                      {{ row.executeStatus === 1 ? '成功' : '失败' }}
+                    </el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column prop="createTime" label="时间" width="160" />
+              </el-table>
+            </div>
           </el-tab-pane>
         </el-tabs>
       </div>
     </div>
 
+    <!-- SQL 历史抽屉 -->
     <el-drawer
       v-model="historyVisible"
       title="SQL 历史记录"
       size="60%"
     >
       <el-table :data="historyList" size="small" v-loading="historyLoading">
-        <el-table-column prop="sqlText" label="SQL语句" min-width="400" show-overflow-tooltip />
-        <el-table-column prop="datasourceName" label="数据源" width="140" />
-        <el-table-column prop="costTime" label="耗时(ms)" width="100" />
-        <el-table-column prop="status" label="状态" width="80">
+        <el-table-column prop="sqlContent" label="SQL语句" min-width="400" show-overflow-tooltip />
+        <el-table-column prop="sqlType" label="类型" width="80" />
+        <el-table-column prop="executeTime" label="耗时(ms)" width="100" />
+        <el-table-column prop="executeStatus" label="状态" width="80">
           <template #default="{ row }">
-            <el-tag :type="row.status === 1 ? 'success' : 'danger'" size="small">
-              {{ row.status === 1 ? '成功' : '失败' }}
+            <el-tag :type="row.executeStatus === 1 ? 'success' : 'danger'" size="small">
+              {{ row.executeStatus === 1 ? '成功' : '失败' }}
             </el-tag>
           </template>
         </el-table-column>
@@ -109,15 +151,43 @@
         </el-table-column>
       </el-table>
     </el-drawer>
+
+    <!-- AI 结果抽屉 -->
+    <el-drawer
+      v-model="aiDrawerVisible"
+      :title="aiDrawerTitle"
+      size="50%"
+    >
+      <div v-if="aiLoading" class="ai-loading">
+        <el-icon class="is-loading" :size="32"><Loading /></el-icon>
+        <div class="ai-loading-text">AI 正在分析...</div>
+      </div>
+      <div v-else class="ai-result">
+        <div class="ai-result-meta" v-if="aiResult">
+          <el-tag size="small" type="info">{{ aiResult.strategyLevel || 'UNKNOWN' }}</el-tag>
+          <el-tag size="small" v-if="aiResult.model">{{ aiResult.model }}</el-tag>
+          <el-tag size="small" type="warning" v-if="aiResult.latencyMs">{{ aiResult.latencyMs }}ms</el-tag>
+        </div>
+        <pre class="ai-content">{{ aiResult?.content || '暂无结果' }}</pre>
+      </div>
+    </el-drawer>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, nextTick } from 'vue'
+import { ref, computed, onMounted, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
-import { VideoPlay, Refresh, Clock } from '@element-plus/icons-vue'
+import { VideoPlay, Refresh, Clock, Loading } from '@element-plus/icons-vue'
 import { useAppStore } from '@/stores/app'
 import { getDatasourceList } from '@/api/datasource'
+import {
+  executeSql,
+  getSqlHistory,
+  type SqlExecuteResult,
+  type SqlHistory,
+  type SkillOutput,
+  callAiSkill
+} from '@/api/sqlstudio'
 
 const appStore = useAppStore()
 const aiModeEnabled = computed(() => appStore.aiModeEnabled)
@@ -127,14 +197,26 @@ const datasourceList = ref<any[]>([])
 const sqlContent = ref('SELECT * FROM ')
 const executing = ref(false)
 const activeTab = ref('result')
-const resultData = ref<any[]>([])
-const resultColumns = ref<string[]>([])
-const resultInfo = ref('')
-const execHistory = ref<any[]>([])
+const execResult = ref<SqlExecuteResult | null>(null)
 const historyVisible = ref(false)
 const historyLoading = ref(false)
-const historyList = ref<any[]>([])
+const historyList = ref<SqlHistory[]>([])
 const editorRef = ref<HTMLTextAreaElement>()
+
+// AI 相关状态
+const aiDrawerVisible = ref(false)
+const aiLoading = ref(false)
+const aiAction = ref('')
+const aiResult = ref<SkillOutput | null>(null)
+
+const aiDrawerTitle = computed(() => {
+  const map: Record<string, string> = {
+    'sql-explain': 'AI SQL 解释',
+    'sql-optimize': 'AI SQL 优化',
+    'sql-review': 'AI SQL 审查'
+  }
+  return map[aiAction.value] || 'AI 分析结果'
+})
 
 async function fetchDatasourceList() {
   try {
@@ -143,17 +225,17 @@ async function fetchDatasourceList() {
       datasourceList.value = res.data
       if (res.data.length > 0) {
         selectedDatasourceId.value = res.data[0].id
+        fetchHistory()
       }
     }
-  } catch (e) {
+  } catch {
     //
   }
 }
 
 function handleDatasourceChange() {
-  resultData.value = []
-  resultColumns.value = []
-  resultInfo.value = ''
+  execResult.value = null
+  fetchHistory()
 }
 
 async function handleExecute() {
@@ -167,36 +249,73 @@ async function handleExecute() {
   }
 
   executing.value = true
-  resultData.value = []
-  resultColumns.value = []
-  resultInfo.value = ''
+  execResult.value = null
+  activeTab.value = 'result'
 
   try {
-    // 模拟执行
-    await new Promise(r => setTimeout(r, 800))
-    
-    const mockColumns = ['id', 'name', 'create_time', 'status']
-    const mockData = [
-      { id: 1, name: '测试数据1', create_time: '2024-01-01 10:00:00', status: 'active' },
-      { id: 2, name: '测试数据2', create_time: '2024-01-02 11:00:00', status: 'active' },
-      { id: 3, name: '测试数据3', create_time: '2024-01-03 12:00:00', status: 'inactive' }
-    ]
-    
-    resultColumns.value = mockColumns
-    resultData.value = mockData
-    resultInfo.value = `执行成功，返回 ${mockData.length} 行，耗时 80ms`
-    
-    execHistory.value.unshift({
-      sqlText: sqlContent.value,
-      datasourceName: datasourceList.value.find(d => d.id === selectedDatasourceId.value)?.sourceName,
-      costTime: 80,
-      status: 1,
-      createTime: new Date().toLocaleString()
-    })
-  } catch (e) {
-    ElMessage.error('执行失败')
+    const result = await executeSql(selectedDatasourceId.value, sqlContent.value.trim())
+    execResult.value = result
+    if (result.success) {
+      ElMessage.success(result.message || '执行成功')
+    } else {
+      ElMessage.error(result.errorMessage || '执行失败')
+    }
+  } catch (e: any) {
+    ElMessage.error(e?.message || '执行失败')
   } finally {
     executing.value = false
+  }
+}
+
+async function fetchHistory() {
+  if (!selectedDatasourceId.value) return
+  historyLoading.value = true
+  try {
+    const data = await getSqlHistory(1, 50, selectedDatasourceId.value)
+    historyList.value = data.records || []
+  } catch {
+    //
+  } finally {
+    historyLoading.value = false
+  }
+}
+
+function openHistory() {
+  historyVisible.value = true
+  fetchHistory()
+}
+
+async function handleAiSkill(skillName: string) {
+  if (!sqlContent.value.trim()) {
+    ElMessage.warning('请先输入 SQL 语句')
+    return
+  }
+
+  aiAction.value = skillName
+  aiDrawerVisible.value = true
+  aiLoading.value = true
+  aiResult.value = null
+
+  try {
+    const result = await callAiSkill(skillName, sqlContent.value.trim())
+    aiResult.value = result
+    if (!result.success) {
+      ElMessage.warning(result.content || 'AI 分析失败')
+    }
+  } catch (e: any) {
+    aiResult.value = {
+      content: 'AI 调用失败: ' + (e?.message || '未知错误'),
+      success: false,
+      structured: null,
+      fallback: null,
+      inputTokens: 0,
+      outputTokens: 0,
+      model: null,
+      strategyLevel: 'ERROR',
+      latencyMs: null
+    }
+  } finally {
+    aiLoading.value = false
   }
 }
 
@@ -208,8 +327,8 @@ function handleSave() {
   ElMessage.success('SQL 已保存到历史记录')
 }
 
-function useHistory(row: any) {
-  sqlContent.value = row.sqlText
+function useHistory(row: SqlHistory) {
+  sqlContent.value = row.sqlContent
   historyVisible.value = false
   nextTick(() => {
     editorRef.value?.focus()
@@ -218,6 +337,7 @@ function useHistory(row: any) {
 
 onMounted(() => {
   fetchDatasourceList()
+  appStore.fetchAiStatus()
 })
 </script>
 
@@ -247,7 +367,8 @@ onMounted(() => {
 .header-right {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .studio-body {
@@ -329,10 +450,53 @@ onMounted(() => {
   min-height: 200px;
 }
 
-.result-info {
-  padding: 8px 16px;
-  border-top: 1px solid #ebeef5;
-  background: #fafafa;
+.result-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+
+.result-meta {
+  color: #606266;
+}
+
+.result-error {
+  color: #f56c6c;
+}
+
+.ai-loading {
+  text-align: center;
+  padding: 60px 0;
+  color: #909399;
+}
+
+.ai-loading-text {
+  margin-top: 12px;
+  font-size: 14px;
+}
+
+.ai-result {
+  padding: 0 8px;
+}
+
+.ai-result-meta {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.ai-content {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 14px;
+  line-height: 1.8;
+  color: #303133;
+  background: #f9f9f9;
+  padding: 16px;
+  border-radius: 8px;
+  border: 1px solid #ebeef5;
 }
 
 @media (max-width: 768px) {

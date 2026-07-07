@@ -109,7 +109,7 @@ import { ElMessage } from 'element-plus'
 import { ChatDotRound, Minus, User, Loading, Promotion } from '@element-plus/icons-vue'
 import { useChatStore } from '@/stores/chat'
 import { useAppStore } from '@/stores/app'
-import { askKnowledge } from '@/api/agent'
+import { chatWithAi } from '@/api/agent'
 
 const chatStore = useChatStore()
 const appStore = useAppStore()
@@ -154,25 +154,24 @@ async function handleAsk() {
   await scrollToBottom()
 
   try {
-    const res: any = await askKnowledge({
-      question: q,
-      knowledgeBaseId: chatStore.currentKbId
-    })
-    if (res.code === 200 && res.data) {
-      const data = res.data
-      chatStore.addMessage({
-        role: 'assistant',
-        content: data.answer || data.content || '（无回答）',
-        sources: data.sources || data.references || [],
-        time: new Date().toLocaleString()
-      })
-    } else {
-      chatStore.addMessage({
-        role: 'assistant',
-        content: '抱歉，回答生成失败，请稍后重试',
-        time: new Date().toLocaleString()
-      })
+    // 调用后端 /api/ai/chat，传 message 参数，返回 R<String>
+    const res: any = await chatWithAi({ message: q })
+    const raw = res.data
+    const isString = typeof raw === 'string'
+    const text = isString
+      ? raw
+      : (raw?.answer || raw?.content || '（无回答）')
+    const sources = isString ? [] : (raw?.sources || raw?.references || [])
+    // AI 未启用时后端返回友好文本，额外提示用户去配置模型
+    if (isString && /未启用|未配置|请先配置/.test(raw)) {
+      ElMessage.warning('AI 服务未启用，请在 AI 配置中心配置模型')
     }
+    chatStore.addMessage({
+      role: 'assistant',
+      content: text,
+      sources,
+      time: new Date().toLocaleString()
+    })
   } catch (e) {
     chatStore.addMessage({
       role: 'assistant',
@@ -192,9 +191,18 @@ async function scrollToBottom() {
   }
 }
 
+// 简易 HTML 过滤，移除 <script>、on* 事件属性、<iframe>，规避 v-html XSS 风险
+function sanitizeHtml(html: string): string {
+  return html
+    .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<\/?script[^>]*>/gi, '')
+    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/<iframe[^>]*>[\s\S]*?<\/iframe>/gi, '')
+}
+
 function renderMarkdown(md: string) {
   if (!md) return ''
-  return md
+  const html = md
     .replace(/^### (.+)$/gm, '<h3>$1</h3>')
     .replace(/^## (.+)$/gm, '<h2>$1</h2>')
     .replace(/^# (.+)$/gm, '<h1>$1</h1>')
@@ -205,6 +213,7 @@ function renderMarkdown(md: string) {
     .replace(/(<li>[\s\S]*?<\/li>)/g, '<ul>$1</ul>')
     .replace(/\n{2,}/g, '</p><p>')
     .replace(/\n/g, '<br/>')
+  return sanitizeHtml(html)
 }
 </script>
 

@@ -3,10 +3,9 @@
 #
 # 功能：
 #   1. 启动中间件（复用 start.ps1 逻辑）
-#   2. 后台启动 backend  ：mvn spring-boot:run
-#   3. 后台启动 ai-service：mvn spring-boot:run
-#   4. 后台启动 frontend ：npm run dev
-#   5. 注册退出事件，Ctrl+C 时 kill 所有子进程
+#   2. 后台启动 backend  ：mvn spring-boot:run（含 AI 模块）
+#   3. 后台启动 frontend ：npm run dev
+#   4. 注册退出事件，Ctrl+C 时 kill 所有子进程
 #
 # 使用：直接运行 .\dev.ps1，Ctrl+C 退出会自动清理子进程。
 # ============================================================
@@ -54,7 +53,7 @@ Write-Host "========================================" -ForegroundColor Green
 # ------------------------------------------------------------
 # 1. 启动中间件（调用 start.ps1）
 # ------------------------------------------------------------
-Write-Step "[1/4] 启动中间件..."
+Write-Step "[1/3] 启动中间件..."
 & "$ScriptDir\start.ps1"
 if ($LASTEXITCODE -ne 0) {
     Write-Err "中间件启动失败，终止开发模式。"
@@ -63,9 +62,9 @@ if ($LASTEXITCODE -ne 0) {
 Write-OK "中间件已就绪。"
 
 # ------------------------------------------------------------
-# 2. 后台启动 backend
+# 2. 后台启动 backend（含 AI 模块）
 # ------------------------------------------------------------
-Write-Step "[2/4] 启动 backend（mvn spring-boot:run）..."
+Write-Step "[2/3] 启动 backend（mvn spring-boot:run）..."
 $backendDir = Join-Path $ProjectRoot "backend"
 $backendProc = Start-Process -FilePath "mvn" -ArgumentList "spring-boot:run" `
     -WorkingDirectory $backendDir -PassThru -NoNewWindow
@@ -73,19 +72,9 @@ $childProcesses += $backendProc
 Write-OK "backend PID: $($backendProc.Id)"
 
 # ------------------------------------------------------------
-# 3. 后台启动 ai-service
+# 3. 后台启动 frontend
 # ------------------------------------------------------------
-Write-Step "[3/4] 启动 ai-service（mvn spring-boot:run）..."
-$aiDir = Join-Path $ProjectRoot "ai-service"
-$aiProc = Start-Process -FilePath "mvn" -ArgumentList "spring-boot:run" `
-    -WorkingDirectory $aiDir -PassThru -NoNewWindow
-$childProcesses += $aiProc
-Write-OK "ai-service PID: $($aiProc.Id)"
-
-# ------------------------------------------------------------
-# 4. 后台启动 frontend
-# ------------------------------------------------------------
-Write-Step "[4/4] 启动 frontend（npm run dev）..."
+Write-Step "[3/3] 启动 frontend（npm run dev）..."
 $frontendDir = Join-Path $ProjectRoot "frontend"
 $frontendProc = Start-Process -FilePath "npm" -ArgumentList "run", "dev" `
     -WorkingDirectory $frontendDir -PassThru -NoNewWindow
@@ -99,11 +88,9 @@ Write-Host ""
 Write-Host "========================================" -ForegroundColor Green
 Write-Host "  开发模式已启动！" -ForegroundColor Green
 Write-Host "========================================" -ForegroundColor Green
-Write-Host "  Frontend (Vite) : http://localhost:5173" -ForegroundColor Cyan
+Write-Host "  Frontend (Vite) : http://localhost:3000" -ForegroundColor Cyan
 Write-Host "  Backend API     : http://localhost:8080/api" -ForegroundColor Cyan
 Write-Host "  Backend Swagger : http://localhost:8080/api/swagger-ui.html" -ForegroundColor Cyan
-Write-Host "  AI Service API  : http://localhost:8081/ai" -ForegroundColor Cyan
-Write-Host "  AI Swagger      : http://localhost:8081/ai/swagger-ui.html" -ForegroundColor Cyan
 Write-Host ""
 Write-Host "按 Ctrl+C 停止所有应用进程（中间件保留）。" -ForegroundColor Yellow
 Write-Host ""

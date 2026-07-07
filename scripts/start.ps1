@@ -138,4 +138,4 @@ Write-Host "  MinIO Console   : http://localhost:9001"
 Write-Host "  ClickHouse      : http://localhost:8123"
 Write-Host "========================================" -ForegroundColor Green
 Write-Host "所有中间件已启动！" -ForegroundColor Green
-Write-Host "提示：应用请用 dev.ps1 启动开发模式，或手动启动 backend/ai-service/frontend。" -ForegroundColor Yellow
+Write-Host "提示：应用请用 dev.ps1 启动开发模式，或手动启动 backend/frontend。" -ForegroundColor Yellow

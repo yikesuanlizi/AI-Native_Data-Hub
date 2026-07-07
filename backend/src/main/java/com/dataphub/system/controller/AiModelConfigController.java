@@ -3,11 +3,13 @@ package com.dataphub.system.controller;
 import com.dataphub.common.PageResult;
 import com.dataphub.common.R;
 import com.dataphub.system.entity.AiModelConfig;
+import com.dataphub.system.entity.AiModelProvider;
 import com.dataphub.system.service.AiModelConfigService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/ai-model")
@@ -15,6 +17,11 @@ import java.util.List;
 public class AiModelConfigController {
 
     private final AiModelConfigService aiModelConfigService;
+
+    @GetMapping("/providers")
+    public R<List<AiModelProvider>> providers() {
+        return R.ok(aiModelConfigService.listProviders());
+    }
 
     @GetMapping("/page")
     public R<PageResult<AiModelConfig>> page(
@@ -63,9 +70,22 @@ public class AiModelConfigController {
     }
 
     @PostMapping("/test")
-    public R<Boolean> testConnection(@RequestBody AiModelConfig config) {
-        boolean result = aiModelConfigService.testConnection(config);
-        return R.ok(result);
+    public R<Map<String, Object>> testConnection(@RequestBody AiModelConfig config) {
+        boolean success = aiModelConfigService.testConnection(config);
+        return R.ok(Map.of("success", success, "message", success ? "连接成功" : "连接失败"));
+    }
+
+    @PostMapping("/{id}/default")
+    public R<Void> setDefault(@PathVariable Long id) {
+        aiModelConfigService.setDefault(id);
+        return R.ok();
+    }
+
+    @PostMapping("/{id}/test")
+    public R<Map<String, Object>> testById(@PathVariable Long id) {
+        AiModelConfig config = aiModelConfigService.getById(id);
+        boolean success = aiModelConfigService.testConnection(config);
+        return R.ok(Map.of("success", success, "message", success ? "连接成功" : "连接失败"));
     }
 
 }

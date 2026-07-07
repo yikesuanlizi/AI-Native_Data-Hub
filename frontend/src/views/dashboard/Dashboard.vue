@@ -81,12 +81,24 @@
       <el-col :lg="8" :md="24" :sm="24" :xs="24">
         <div class="card-wrapper">
           <div class="card-header">
-            <h3>AI 模式状态</h3>
-            <el-tag :type="aiModeEnabled ? 'success' : 'info'" size="small">
-              {{ aiModeEnabled ? 'AI 模式' : '规则模式' }}
+            <h3>AI 服务状态</h3>
+            <el-tag :type="appStore.aiEnabled ? 'success' : 'danger'" size="small">
+              {{ appStore.aiEnabled ? (appStore.agentReady ? '运行中' : '已启用·待配置模型') : '未启用' }}
             </el-tag>
           </div>
           <div class="ai-status">
+            <div class="status-item">
+              <span class="label">AI 总开关</span>
+              <el-tag :type="appStore.aiEnabled ? 'success' : 'danger'" size="small">
+                {{ appStore.aiEnabled ? '已开启' : '已关闭' }}
+              </el-tag>
+            </div>
+            <div class="status-item">
+              <span class="label">Agent 就绪</span>
+              <el-tag :type="appStore.agentReady ? 'success' : 'warning'" size="small">
+                {{ appStore.agentReady ? '就绪' : '未就绪' }}
+              </el-tag>
+            </div>
             <div class="status-item">
               <span class="label">缓存层</span>
               <el-tag type="success" size="small">已启用</el-tag>
@@ -97,19 +109,13 @@
             </div>
             <div class="status-item">
               <span class="label">小模型</span>
-              <el-tag type="info" size="small">配置中</el-tag>
-            </div>
-            <div class="status-item">
-              <span class="label">大模型</span>
-              <el-tag :type="aiModeEnabled ? 'success' : 'info'" size="small">
-                {{ aiModeEnabled ? '已启用' : '已关闭' }}
-              </el-tag>
+              <el-tag type="info" size="small">未启用</el-tag>
             </div>
           </div>
           <div class="ai-tip">
             <el-alert
-              title="AI First, Not AI Everywhere"
-              type="info"
+              :title="appStore.aiEnabled ? 'AI 服务已启用，可通过顶部开关切换 AI/规则模式' : 'AI 服务未启用，请在后端配置 datahub.ai.enabled=true'"
+              :type="appStore.aiEnabled ? 'success' : 'warning'"
               :closable="false"
               show-icon
             />
@@ -451,6 +457,7 @@ function goTo(path: string) {
 
 onMounted(() => {
   fetchStats()
+  appStore.fetchAiStatus()
 })
 </script>
 

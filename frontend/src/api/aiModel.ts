@@ -1,61 +1,82 @@
 import request from '@/api/request'
 
-export function getModelPage(params: any) {
-  return request({
-    url: '/ai-model/page',
-    method: 'get',
-    params
-  })
+export interface AiModelConfig {
+  id?: number
+  provider: string
+  modelName: string
+  modelType: string  // 'chat' | 'embedding'
+  baseUrl: string
+  apiKey?: string
+  temperature?: number
+  maxTokens?: number
+  isDefault: number  // 0 | 1
+  status: number  // 0 | 1
+  lastTestAt?: string
 }
 
-export function getModelList() {
-  return request({
-    url: '/ai-model/list',
-    method: 'get'
-  })
+export interface AiModelProvider {
+  id: number
+  providerCode: string
+  providerName: string
+  defaultBaseUrl: string
 }
 
-export function getModelDetail(id: number) {
-  return request({
-    url: `/ai-model/${id}`,
-    method: 'get'
-  })
+// 获取供应商列表
+export function listProviders(): Promise<AiModelProvider[]> {
+  return request.get('/api/ai-model/providers').then((res: any) => res.data)
 }
 
-export function getDefaultModel() {
-  return request({
-    url: '/ai-model/default',
-    method: 'get'
-  })
+// 分页查询模型配置
+export function getModelPage(
+  pageNum: number,
+  pageSize: number,
+  filterType: string,
+  filterProvider: string
+): Promise<{ records: AiModelConfig[]; total: number }> {
+  return request
+    .get('/api/ai-model/page', {
+      params: {
+        pageNum,
+        pageSize,
+        modelType: filterType || undefined,
+        provider: filterProvider || undefined
+      }
+    })
+    .then((res: any) => res.data)
 }
 
-export function createModel(data: any) {
-  return request({
-    url: '/ai-model',
-    method: 'post',
-    data
-  })
+// 新增模型配置
+export function createModel(data: AiModelConfig) {
+  return request.post('/api/ai-model', data)
 }
 
-export function updateModel(data: any) {
-  return request({
-    url: '/ai-model',
-    method: 'put',
-    data
-  })
+// 更新模型配置
+export function updateModel(data: AiModelConfig) {
+  return request.put('/api/ai-model', data)
 }
 
+// 删除模型配置
 export function deleteModel(id: number) {
-  return request({
-    url: `/ai-model/${id}`,
-    method: 'delete'
-  })
+  return request.delete(`/api/ai-model/${id}`)
 }
 
-export function testModel(data: any) {
-  return request({
-    url: '/ai-model/test',
-    method: 'post',
-    data
-  })
+// 设为默认模型
+export function setDefaultModel(id: number) {
+  return request.post(`/api/ai-model/${id}/default`)
+}
+
+// 测试连接（表单）
+export function testModel(
+  data: Partial<AiModelConfig>
+): Promise<{ success: boolean; message: string }> {
+  return request.post('/api/ai-model/test', data).then((res: any) => res.data)
+}
+
+// 测试连接（按ID）
+export function testModelById(
+  id: number
+): Promise<{ success: boolean; message: string }> {
+  return request
+    .post(`/api/ai-model/${id}/test`)
+    .then((res: any) => res.data)
 }

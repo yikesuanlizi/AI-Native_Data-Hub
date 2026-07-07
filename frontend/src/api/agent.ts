@@ -1,5 +1,16 @@
 import request from '@/api/request'
 
+/* ===================== 通用 AI 对话 ===================== */
+
+/**
+ * 通用 AI 对话
+ * 对应后端 AiController#chat (/api/ai/chat)，请求体：{ "message": "..." }
+ * 后端在 AI 未启用时返回 R.ok("AI 服务未启用，请先配置模型")
+ */
+export function chatWithAi(data: { message: string }) {
+  return request.post('/api/ai/chat', data)
+}
+
 /* ===================== Multi-Agent 编排 ===================== */
 
 /** 编排执行用户请求 */

@@ -64,4 +64,10 @@ public class WfDefinitionController {
         return R.ok(wfDefinitionService.copy(id));
     }
 
+    @PostMapping("/{id}/run")
+    public R<Void> run(@PathVariable Long id) {
+        wfDefinitionService.execute(id);
+        return R.ok();
+    }
+
 }

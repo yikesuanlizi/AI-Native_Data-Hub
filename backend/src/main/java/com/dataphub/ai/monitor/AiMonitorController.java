@@ -48,6 +48,8 @@ public class AiMonitorController {
 
     @PostConstruct
     public void initDemoData() {
+        // 仅在开发环境生成演示数据，生产环境不生成
+        // TODO: 后续接入真实 AI 调用记录持久化后移除此方法
         Random random = new Random(42);
         LocalDateTime now = LocalDateTime.now();
         for (int i = 0; i < 156; i++) {
