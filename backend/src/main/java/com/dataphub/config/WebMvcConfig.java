@@ -55,6 +55,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
                 .excludePathPatterns(
                         "/api/auth/login",
                         "/api/auth/logout",
+                        "/api/auth/register",
                         "/api/auth/captcha",
                         "/error",
                         "/doc.html",

@@ -13,6 +13,9 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
+import java.security.SecureRandom;
+import java.util.Map;
+
 /**
  * 用户管理控制器
  *
@@ -20,12 +23,15 @@ import org.springframework.web.bind.annotation.*;
  */
 @Tag(name = "用户管理", description = "用户 CRUD / 重置密码 / 启用禁用")
 @RestController
-@RequestMapping("/sys/user")
+@RequestMapping("/api/sys/user")
 @RequiredArgsConstructor
 @SaCheckLogin
 public class SysUserController {
 
     private final SysUserService sysUserService;
+
+    private static final String PASSWORD_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%";
+    private static final SecureRandom random = new SecureRandom();
 
     @Operation(summary = "用户分页查询")
     @GetMapping("/page")
@@ -33,9 +39,9 @@ public class SysUserController {
     public R<IPage<UserVO>> page(
             @RequestParam(defaultValue = "1") long pageNum,
             @RequestParam(defaultValue = "10") long pageSize,
-            @RequestParam(required = false) String username,
+            @RequestParam(required = false) String keyword,
             @RequestParam(required = false) Integer status) {
-        return R.ok(sysUserService.pageUsers(pageNum, pageSize, username, status));
+        return R.ok(sysUserService.pageUsers(pageNum, pageSize, keyword, status));
     }
 
     @Operation(summary = "用户详情")
@@ -69,19 +75,28 @@ public class SysUserController {
         return R.ok();
     }
 
-    @Operation(summary = "重置密码")
+    @Operation(summary = "重置密码（自动生成新密码并返回）")
     @PostMapping("/{id}/reset-password")
     @SaCheckPermission("sys:user:reset-pwd")
-    public R<Void> resetPassword(@PathVariable Long id, @RequestParam String newPassword) {
+    public R<Map<String, String>> resetPassword(@PathVariable Long id) {
+        String newPassword = generateRandomPassword(8);
         sysUserService.resetPassword(id, newPassword);
-        return R.ok();
+        return R.ok(Map.of("newPassword", newPassword));
     }
 
     @Operation(summary = "启用/禁用用户")
-    @PostMapping("/{id}/status")
+    @PutMapping("/{id}/status")
     @SaCheckPermission("sys:user:edit")
-    public R<Void> toggleStatus(@PathVariable Long id, @RequestParam Integer status) {
-        sysUserService.toggleStatus(id, status);
+    public R<Void> toggleStatus(@PathVariable Long id, @RequestBody Map<String, Integer> body) {
+        sysUserService.toggleStatus(id, body.get("status"));
         return R.ok();
+    }
+
+    private String generateRandomPassword(int length) {
+        StringBuilder sb = new StringBuilder(length);
+        for (int i = 0; i < length; i++) {
+            sb.append(PASSWORD_CHARS.charAt(random.nextInt(PASSWORD_CHARS.length())));
+        }
+        return sb.toString();
     }
 }

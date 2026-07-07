@@ -1,8 +1,16 @@
-import request from '@/utils/request'
+import request from '@/api/request'
 
 export function login(data: any) {
   return request({
-    url: '/auth/login',
+    url: '/api/auth/login',
+    method: 'post',
+    data
+  })
+}
+
+export function register(data: any) {
+  return request({
+    url: '/api/auth/register',
     method: 'post',
     data
   })
@@ -10,14 +18,14 @@ export function login(data: any) {
 
 export function logout() {
   return request({
-    url: '/auth/logout',
+    url: '/api/auth/logout',
     method: 'post'
   })
 }
 
 export function getUserInfo() {
   return request({
-    url: '/auth/user-info',
+    url: '/api/auth/user-info',
     method: 'get'
   })
 }

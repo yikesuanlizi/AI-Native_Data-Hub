@@ -19,10 +19,13 @@ public interface SchedulerLogService extends IService<SchedulerLog> {
      * @param pageNum   页码
      * @param pageSize  每页大小
      * @param jobId     任务 ID
+     * @param jobName   任务名称（模糊查询）
      * @param status    执行状态
      * @param triggerType 触发类型
+     * @param startDate 开始时间
+     * @param endDate   结束时间
      */
-    PageResult<SchedulerLog> list(int pageNum, int pageSize, Long jobId, String status, String triggerType);
+    PageResult<SchedulerLog> list(int pageNum, int pageSize, Long jobId, String jobName, String status, String triggerType, String startDate, String endDate);
 
     /**
      * 查询日志详情

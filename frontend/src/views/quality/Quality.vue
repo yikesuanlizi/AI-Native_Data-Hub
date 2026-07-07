@@ -304,7 +304,7 @@ import {
   updateQualityRule,
   deleteQualityRule,
   executeQualityRule,
-  pageQualityTasks,
+  pageQualityTaskLogs,
   getQualityTaskDetail,
   pageQualityReports,
   getQualityReportDetail,
@@ -345,7 +345,33 @@ function resetRuleQuery() {
   fetchRules()
 }
 
+const TYPE_TO_CATEGORY: Record<string, string> = {
+  NOT_NULL: 'completeness',
+  UNIQUE: 'uniqueness',
+  RANGE: 'accuracy',
+  NOT_NEGATIVE: 'accuracy',
+  FK: 'consistency',
+  REGEXP: 'validity',
+  ENUM: 'validity'
+}
+
+function getRuleCategory(type: string): string {
+  if (!type) return ''
+  const lower = type.toLowerCase()
+  const categoryMap: Record<string, string> = {
+    completeness: 'completeness',
+    uniqueness: 'uniqueness',
+    accuracy: 'accuracy',
+    consistency: 'consistency',
+    timeliness: 'timeliness',
+    validity: 'validity'
+  }
+  if (categoryMap[lower]) return lower
+  return TYPE_TO_CATEGORY[type.toUpperCase()] || ''
+}
+
 function getRuleTypeLabel(type: string) {
+  const cat = getRuleCategory(type)
   const map: Record<string, string> = {
     completeness: '完整性',
     uniqueness: '唯一性',
@@ -354,10 +380,11 @@ function getRuleTypeLabel(type: string) {
     timeliness: '及时性',
     validity: '有效性'
   }
-  return map[type] || type
+  return map[cat] || type
 }
 
 function getRuleTypeColor(type: string) {
+  const cat = getRuleCategory(type)
   const map: Record<string, string> = {
     completeness: 'primary',
     uniqueness: 'success',
@@ -366,7 +393,7 @@ function getRuleTypeColor(type: string) {
     timeliness: 'info',
     validity: ''
   }
-  return map[type] ?? ''
+  return map[cat] ?? ''
 }
 
 // 规则弹窗
@@ -502,7 +529,15 @@ const taskQuery = reactive({
 async function fetchTasks() {
   taskLoading.value = true
   try {
-    const res: any = await pageQualityTasks(taskQuery)
+    const params: any = {
+      pageNum: taskQuery.pageNum,
+      pageSize: taskQuery.pageSize,
+      ruleName: taskQuery.ruleName
+    }
+    if (taskQuery.result !== '') {
+      params.result = Number(taskQuery.result)
+    }
+    const res: any = await pageQualityTaskLogs(params)
     if (res.code === 200 && res.data) {
       taskList.value = res.data.records || []
       taskTotal.value = res.data.total || 0

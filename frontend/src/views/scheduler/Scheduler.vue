@@ -96,8 +96,10 @@
               @keyup.enter="fetchLogs"
             />
             <el-select v-model="logQuery.status" placeholder="执行状态" clearable style="width: 140px">
-              <el-option label="成功" :value="1" />
-              <el-option label="失败" :value="0" />
+              <el-option label="成功" value="SUCCESS" />
+              <el-option label="失败" value="FAILED" />
+              <el-option label="运行中" value="RUNNING" />
+              <el-option label="超时" value="TIMEOUT" />
             </el-select>
             <el-date-picker
               v-model="logQuery.dateRange"
@@ -116,14 +118,18 @@
             <el-table-column prop="jobName" label="Job 名称" min-width="160" />
             <el-table-column prop="status" label="状态" width="100">
               <template #default="{ row }">
-                <el-tag :type="row.status === 1 ? 'success' : 'danger'" size="small">
-                  {{ row.status === 1 ? '成功' : '失败' }}
+                <el-tag :type="getLogStatusType(row.status)" size="small">
+                  {{ getLogStatusLabel(row.status) }}
                 </el-tag>
               </template>
             </el-table-column>
             <el-table-column prop="startTime" label="开始时间" width="180" />
             <el-table-column prop="endTime" label="结束时间" width="180" />
-            <el-table-column prop="duration" label="耗时" width="100" />
+            <el-table-column label="耗时" width="100">
+              <template #default="{ row }">
+                {{ formatDuration(row.costMs) }}
+              </template>
+            </el-table-column>
             <el-table-column label="操作" width="120" fixed="right">
               <template #default="{ row }">
                 <el-button type="primary" link size="small" @click="handleViewLog(row)">查看日志</el-button>
@@ -205,13 +211,13 @@
       <el-descriptions :column="2" border>
         <el-descriptions-item label="Job 名称">{{ logDetail.jobName }}</el-descriptions-item>
         <el-descriptions-item label="状态">
-          <el-tag :type="logDetail.status === 1 ? 'success' : 'danger'" size="small">
-            {{ logDetail.status === 1 ? '成功' : '失败' }}
+          <el-tag :type="getLogStatusType(logDetail.status)" size="small">
+            {{ getLogStatusLabel(logDetail.status) }}
           </el-tag>
         </el-descriptions-item>
         <el-descriptions-item label="开始时间">{{ logDetail.startTime }}</el-descriptions-item>
         <el-descriptions-item label="结束时间">{{ logDetail.endTime }}</el-descriptions-item>
-        <el-descriptions-item label="耗时" :span="2">{{ logDetail.duration }}</el-descriptions-item>
+        <el-descriptions-item label="耗时" :span="2">{{ formatDuration(logDetail.costMs) }}</el-descriptions-item>
       </el-descriptions>
       <div class="log-section-title">日志内容</div>
       <pre class="log-content">{{ logDetail.logContent || '（无日志）' }}</pre>
@@ -461,6 +467,39 @@ function resetLogQuery() {
   logQuery.dateRange = []
   logQuery.pageNum = 1
   fetchLogs()
+}
+
+function getLogStatusLabel(status: string) {
+  const map: Record<string, string> = {
+    SUCCESS: '成功',
+    FAILED: '失败',
+    RUNNING: '运行中',
+    TIMEOUT: '超时',
+    PENDING: '等待中'
+  }
+  return map[status] || status || '未知'
+}
+
+function getLogStatusType(status: string) {
+  const map: Record<string, string> = {
+    SUCCESS: 'success',
+    FAILED: 'danger',
+    RUNNING: 'primary',
+    TIMEOUT: 'warning',
+    PENDING: 'info'
+  }
+  return map[status] || 'info'
+}
+
+function formatDuration(costMs: number) {
+  if (!costMs) return '-'
+  if (costMs < 1000) return costMs + 'ms'
+  const seconds = Math.floor(costMs / 1000)
+  const ms = costMs % 1000
+  if (seconds < 60) return seconds + '.' + Math.floor(ms / 100) + 's'
+  const minutes = Math.floor(seconds / 60)
+  const secs = seconds % 60
+  return minutes + 'm' + secs + 's'
 }
 
 const logDialogVisible = ref(false)

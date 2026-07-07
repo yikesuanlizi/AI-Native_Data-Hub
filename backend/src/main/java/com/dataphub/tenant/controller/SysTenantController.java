@@ -2,6 +2,7 @@ package com.dataphub.tenant.controller;
 
 import cn.dev33.satoken.annotation.SaCheckLogin;
 import cn.dev33.satoken.annotation.SaCheckPermission;
+import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.dataphub.common.R;
 import com.dataphub.tenant.entity.SysTenant;
 import com.dataphub.tenant.entity.SysTenantQuota;
@@ -18,12 +19,23 @@ import org.springframework.web.bind.annotation.*;
  */
 @Tag(name = "租户管理", description = "租户 CRUD / 配额查询")
 @RestController
-@RequestMapping("/sys/tenant")
+@RequestMapping("/api/sys/tenant")
 @RequiredArgsConstructor
 @SaCheckLogin
 public class SysTenantController {
 
     private final SysTenantService sysTenantService;
+
+    @Operation(summary = "租户分页查询")
+    @GetMapping("/page")
+    @SaCheckPermission("sys:tenant:list")
+    public R<IPage<SysTenant>> page(
+            @RequestParam(defaultValue = "1") long pageNum,
+            @RequestParam(defaultValue = "10") long pageSize,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) Integer status) {
+        return R.ok(sysTenantService.page(pageNum, pageSize, keyword, status));
+    }
 
     @Operation(summary = "租户列表")
     @GetMapping("/list")

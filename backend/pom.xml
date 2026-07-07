@@ -5,14 +5,37 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>com.dataphub</groupId>
-        <artifactId>ai-native-data-hub</artifactId>
-        <version>1.0.0</version>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.3.0</version>
+        <relativePath/>
     </parent>
 
-    <artifactId>backend</artifactId>
+    <groupId>com.dataphub</groupId>
+    <artifactId>data-hub-backend</artifactId>
+    <version>1.0.0</version>
+    <packaging>jar</packaging>
     <name>Data Hub Backend</name>
-    <description>数据中台后端服务 - Domain Service + Infrastructure</description>
+    <description>AI-Native 数据中台后端</description>
+
+    <properties>
+        <java.version>21</java.version>
+        <maven.compiler.source>21</maven.compiler.source>
+        <maven.compiler.target>21</maven.compiler.target>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <mybatis-plus.version>3.5.7</mybatis-plus.version>
+        <mybatis-plus-join.version>1.5.0</mybatis-plus-join.version>
+        <sa-token.version>1.38.0</sa-token.version>
+        <hutool.version>5.8.32</hutool.version>
+        <postgresql.version>42.7.3</postgresql.version>
+        <redisson.version>3.34.1</redisson.version>
+        <lombok.version>1.18.34</lombok.version>
+        <agentscope.version>1.0.12</agentscope.version>
+        <openai-java.version>4.28.0</openai-java.version>
+        <springdoc.version>2.6.0</springdoc.version>
+        <quartz.version>2.3.2</quartz.version>
+        <easyexcel.version>3.3.4</easyexcel.version>
+    </properties>
 
     <dependencies>
         <dependency>
@@ -30,30 +53,37 @@
         <dependency>
             <groupId>com.baomidou</groupId>
             <artifactId>mybatis-plus-spring-boot3-starter</artifactId>
+            <version>${mybatis-plus.version}</version>
         </dependency>
         <dependency>
             <groupId>com.github.yulichang</groupId>
             <artifactId>mybatis-plus-join-boot-starter</artifactId>
+            <version>${mybatis-plus-join.version}</version>
         </dependency>
         <dependency>
             <groupId>cn.dev33</groupId>
             <artifactId>sa-token-spring-boot3-starter</artifactId>
+            <version>${sa-token.version}</version>
         </dependency>
         <dependency>
             <groupId>cn.dev33</groupId>
             <artifactId>sa-token-redis-jackson</artifactId>
+            <version>${sa-token.version}</version>
         </dependency>
         <dependency>
             <groupId>cn.hutool</groupId>
             <artifactId>hutool-all</artifactId>
+            <version>${hutool.version}</version>
         </dependency>
         <dependency>
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
+            <version>${postgresql.version}</version>
         </dependency>
         <dependency>
             <groupId>org.redisson</groupId>
             <artifactId>redisson-spring-boot-starter</artifactId>
+            <version>${redisson.version}</version>
         </dependency>
         <dependency>
             <groupId>org.projectlombok</groupId>
@@ -68,12 +98,13 @@
         <dependency>
             <groupId>org.springdoc</groupId>
             <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+            <version>${springdoc.version}</version>
         </dependency>
         <dependency>
             <groupId>org.quartz-scheduler</groupId>
             <artifactId>quartz</artifactId>
+            <version>${quartz.version}</version>
         </dependency>
-        <!-- Phase 7.2 监控：actuator + micrometer + prometheus -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
@@ -82,20 +113,38 @@
             <groupId>io.micrometer</groupId>
             <artifactId>micrometer-registry-prometheus</artifactId>
         </dependency>
-        <!-- Phase 7.5 Excel 导出：EasyExcel -->
         <dependency>
             <groupId>com.alibaba</groupId>
             <artifactId>easyexcel</artifactId>
+            <version>${easyexcel.version}</version>
         </dependency>
-        <!-- Phase 7.5 日志检索：Spring Data Elasticsearch（仅使用其 ElasticsearchClient 自动配置） -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-data-elasticsearch</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.agentscope</groupId>
+            <artifactId>agentscope</artifactId>
+            <version>${agentscope.version}</version>
         </dependency>
     </dependencies>
 
     <build>
         <finalName>data-hub-backend</finalName>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+                <configuration>
+                    <excludes>
+                        <exclude>
+                            <groupId>org.projectlombok</groupId>
+                            <artifactId>lombok</artifactId>
+                        </exclude>
+                    </excludes>
+                </configuration>
+            </plugin>
+        </plugins>
     </build>
 
 </project>

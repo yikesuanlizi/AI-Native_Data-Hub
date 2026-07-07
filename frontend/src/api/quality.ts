@@ -1,4 +1,4 @@
-import request from '@/utils/request'
+import request from '@/api/request'
 
 /* ===================== 质量规则 ===================== */
 
@@ -102,6 +102,11 @@ export function listQualityReportsByDateRange(params: { startDate?: string; endD
 }
 
 /* ===================== 质量任务执行日志 ===================== */
+
+/** 执行日志分页查询 */
+export function pageQualityTaskLogs(params: any) {
+  return request.get('/api/quality/task-log/page', { params })
+}
 
 /** 按任务查询执行日志（task-log 控制器） */
 export function listQualityTaskLogsByTask(taskId: number) {

@@ -27,7 +27,7 @@
         <el-tree
           ref="treeRef"
           :data="categoryTree"
-          :props="{ label: 'name', children: 'children' }"
+          :props="{ label: 'categoryName', children: 'children' }"
           node-key="id"
           :filter-node-method="filterCategoryNode"
           highlight-current
@@ -87,14 +87,14 @@
           <el-table-column label="标签" min-width="180">
             <template #default="{ row }">
               <el-tag
-                v-for="t in row.tags || []"
-                :key="t.id"
+                v-for="(t, idx) in getTagList(row)"
+                :key="idx"
                 size="small"
                 style="margin-right: 4px"
               >
-                {{ t.tagName }}
+                {{ t }}
               </el-tag>
-              <span v-if="!row.tags || row.tags.length === 0" class="text-muted">—</span>
+              <span v-if="getTagList(row).length === 0" class="text-muted">—</span>
             </template>
           </el-table-column>
           <el-table-column prop="updateTime" label="更新时间" width="180" />
@@ -152,7 +152,7 @@
           <el-tree-select
             v-model="form.categoryId"
             :data="categoryTree"
-            :props="{ label: 'name', children: 'children' }"
+            :props="{ label: 'categoryName', children: 'children' }"
             node-key="id"
             placeholder="请选择分类"
             check-strictly
@@ -254,7 +254,7 @@ watch(categoryFilter, (val) => {
 
 function filterCategoryNode(value: string, data: any) {
   if (!value) return true
-  return data.name?.includes(value)
+  return data.categoryName?.includes(value)
 }
 
 async function fetchCategories() {
@@ -313,12 +313,26 @@ function resetAssetQuery() {
 
 function getAssetTypeLabel(type: string) {
   const map: Record<string, string> = { table: '表', field: '字段', api: 'API', metric: '指标' }
-  return map[type] || type
+  return map[type?.toLowerCase()] || type
 }
 
 function getAssetTypeColor(type: string) {
   const map: Record<string, string> = { table: 'primary', field: 'success', api: 'warning', metric: 'danger' }
-  return map[type] || ''
+  return map[type?.toLowerCase()] || ''
+}
+
+function getTagList(row: any): string[] {
+  if (!row) return []
+  if (Array.isArray(row.tags)) {
+    return row.tags.map((t: any) => typeof t === 'string' ? t : t.tagName || t.name || '')
+  }
+  if (typeof row.tags === 'string' && row.tags.trim()) {
+    return row.tags.split(',').map((t: string) => t.trim()).filter(Boolean)
+  }
+  if (Array.isArray(row.tagList)) {
+    return row.tagList.map((t: any) => t.tagName || t.name || '')
+  }
+  return []
 }
 
 // ============ 资产弹窗 ============

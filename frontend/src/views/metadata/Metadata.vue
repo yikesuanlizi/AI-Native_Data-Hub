@@ -287,8 +287,8 @@ onMounted(() => {
 }
 
 .table-item.active {
-  background: #ecf5ff;
-  color: #409eff;
+  background: #f0f9ff;
+  color: #0284c7;
 }
 
 .table-name {

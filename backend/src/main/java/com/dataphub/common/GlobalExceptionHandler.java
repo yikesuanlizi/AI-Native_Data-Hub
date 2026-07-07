@@ -1,5 +1,8 @@
 package com.dataphub.common;
 
+import cn.dev33.satoken.exception.NotLoginException;
+import cn.dev33.satoken.exception.NotPermissionException;
+import cn.dev33.satoken.exception.NotRoleException;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.validation.BindException;
@@ -20,6 +23,24 @@ public class GlobalExceptionHandler {
     public R<Void> handleBusinessException(BusinessException e) {
         log.warn("业务异常: {}", e.getMessage());
         return R.fail(e.getCode(), e.getMessage());
+    }
+
+    @ExceptionHandler(NotLoginException.class)
+    public R<Void> handleNotLoginException(NotLoginException e) {
+        log.warn("未登录: {}", e.getMessage());
+        return R.fail(401, "未登录或登录已过期");
+    }
+
+    @ExceptionHandler(NotPermissionException.class)
+    public R<Void> handleNotPermissionException(NotPermissionException e) {
+        log.warn("无权限: {}", e.getMessage());
+        return R.fail(403, "无操作权限");
+    }
+
+    @ExceptionHandler(NotRoleException.class)
+    public R<Void> handleNotRoleException(NotRoleException e) {
+        log.warn("无角色: {}", e.getMessage());
+        return R.fail(403, "无操作权限");
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

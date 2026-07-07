@@ -27,8 +27,10 @@ public class QualityReportController {
     public R<PageResult<QualityReport>> page(
             @RequestParam(defaultValue = "1") int pageNum,
             @RequestParam(defaultValue = "10") int pageSize,
-            @RequestParam(required = false) Long taskId) {
-        PageResult<QualityReport> result = qualityReportService.list(pageNum, pageSize, taskId);
+            @RequestParam(required = false) Long taskId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate) {
+        PageResult<QualityReport> result = qualityReportService.list(pageNum, pageSize, taskId, startDate, endDate);
         return R.ok(result);
     }
 

@@ -56,3 +56,20 @@ export function resetPassword(id: number) {
 export function updateUserStatus(id: number, status: number) {
   return request.put<any, R<void>>(`/api/sys/user/${id}/status`, { status })
 }
+
+/* ==================== 个人中心 ==================== */
+
+/** 获取当前用户信息 */
+export function getUserInfo() {
+  return request.get<any, R<any>>('/api/auth/user-info')
+}
+
+/** 修改个人信息 */
+export function updateProfile(data: any) {
+  return request.put<any, R<void>>('/api/auth/profile', data)
+}
+
+/** 修改密码 */
+export function changePassword(data: { oldPassword: string; newPassword: string }) {
+  return request.put<any, R<void>>('/api/auth/password', data)
+}

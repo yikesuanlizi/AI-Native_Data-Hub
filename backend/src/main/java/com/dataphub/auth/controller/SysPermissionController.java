@@ -19,7 +19,7 @@ import java.util.List;
  */
 @Tag(name = "权限管理", description = "权限 CRUD / 权限树")
 @RestController
-@RequestMapping("/sys/permission")
+@RequestMapping("/api/sys/permission")
 @RequiredArgsConstructor
 @SaCheckLogin
 public class SysPermissionController {

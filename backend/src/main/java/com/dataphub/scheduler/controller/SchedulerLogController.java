@@ -26,9 +26,12 @@ public class SchedulerLogController {
             @RequestParam(defaultValue = "1") int pageNum,
             @RequestParam(defaultValue = "10") int pageSize,
             @RequestParam(required = false) Long jobId,
+            @RequestParam(required = false) String jobName,
             @RequestParam(required = false) String status,
-            @RequestParam(required = false) String triggerType) {
-        PageResult<SchedulerLog> result = schedulerLogService.list(pageNum, pageSize, jobId, status, triggerType);
+            @RequestParam(required = false) String triggerType,
+            @RequestParam(required = false) String startDate,
+            @RequestParam(required = false) String endDate) {
+        PageResult<SchedulerLog> result = schedulerLogService.list(pageNum, pageSize, jobId, jobName, status, triggerType, startDate, endDate);
         return R.ok(result);
     }
 

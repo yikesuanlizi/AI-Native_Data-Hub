@@ -1,30 +1,53 @@
-import request from '@/utils/request'
+import request from '@/api/request'
 
-/* ===================== AI 调用记录（Trace） ===================== */
+/* ===================== 统计概览 ===================== */
 
-/** 列出最近的 traceId */
-export function pageAiCalls(limit?: number) {
+export function getMonitorStats() {
+  return request.get('/api/ai/monitor/stats')
+}
+
+/* ===================== 调用记录 ===================== */
+
+export function pageAiCalls(params: {
+  pageNum?: number
+  pageSize?: number
+  keyword?: string
+  model?: string
+  status?: number | string
+  startTime?: string
+  endTime?: string
+}) {
+  return request.get('/api/ai/monitor/calls/page', { params })
+}
+
+/* ===================== 成本报表 ===================== */
+
+export function getCostStatistics(params: {
+  dimension?: string
+  startDate?: string
+  endDate?: string
+}) {
+  return request.get('/api/ai/monitor/cost/report', { params })
+}
+
+/* ===================== 以下为原有接口，保持兼容 ===================== */
+
+export function listAiTraces(limit?: number) {
   return request.get('/api/ai/monitor/traces', { params: { limit } })
 }
 
-/** 查询某次 trace 的完整调用链 */
 export function getAiTrace(traceId: string) {
   return request.get(`/api/ai/monitor/traces/${traceId}`)
 }
 
-/** 清空全部 trace */
 export function clearAiTraces() {
   return request.delete('/api/ai/monitor/traces')
 }
 
-/* ===================== AI 成本统计 ===================== */
-
-/** 获取某天的成本统计 */
 export function getAiDailyCost(tenantId: number, date?: string) {
   return request.get('/api/ai/monitor/cost/daily', { params: { tenantId, date } })
 }
 
-/** 获取最近 N 天的成本统计 */
-export function getCostStatistics(tenantId: number, days?: number) {
+export function getAiRangeCost(tenantId: number, days?: number) {
   return request.get('/api/ai/monitor/cost/range', { params: { tenantId, days } })
 }

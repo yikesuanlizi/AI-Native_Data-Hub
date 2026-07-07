@@ -224,7 +224,7 @@
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Search, Refresh } from '@element-plus/icons-vue'
-import { pageAiCalls, getCostStatistics } from '@/api/monitor'
+import { pageAiCalls, getCostStatistics, getMonitorStats } from '@/api/monitor'
 
 const activeTab = ref<'call' | 'cost'>('call')
 
@@ -233,7 +233,7 @@ const statistics = ref<any>({})
 
 async function fetchStatistics() {
   try {
-    const res: any = await getCostStatistics({ dimension: 'summary' })
+    const res: any = await getMonitorStats()
     if (res.code === 200 && res.data) {
       statistics.value = res.data
     }

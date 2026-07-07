@@ -1,8 +1,8 @@
-import request from '@/utils/request'
+import request from '@/api/request'
 
 export function getMetaTables(params: any) {
   return request({
-    url: '/metadata/tables',
+    url: '/api/metadata/tables',
     method: 'get',
     params
   })
@@ -10,21 +10,21 @@ export function getMetaTables(params: any) {
 
 export function getMetaTableDetail(id: number) {
   return request({
-    url: `/metadata/tables/${id}`,
+    url: `/api/metadata/tables/${id}`,
     method: 'get'
   })
 }
 
 export function getMetaTableColumns(id: number) {
   return request({
-    url: `/metadata/tables/${id}/columns`,
+    url: `/api/metadata/tables/${id}/columns`,
     method: 'get'
   })
 }
 
 export function getMetaColumns(datasourceId: number, tableName: string) {
   return request({
-    url: '/metadata/columns',
+    url: '/api/metadata/columns',
     method: 'get',
     params: { datasourceId, tableName }
   })
@@ -32,14 +32,14 @@ export function getMetaColumns(datasourceId: number, tableName: string) {
 
 export function syncMetadata(datasourceId: number) {
   return request({
-    url: `/metadata/sync?datasourceId=${datasourceId}`,
+    url: `/api/metadata/sync?datasourceId=${datasourceId}`,
     method: 'post'
   })
 }
 
 export function updateMetaTable(data: any) {
   return request({
-    url: '/metadata/tables',
+    url: '/api/metadata/tables',
     method: 'put',
     data
   })
@@ -47,7 +47,7 @@ export function updateMetaTable(data: any) {
 
 export function updateMetaColumn(data: any) {
   return request({
-    url: '/metadata/columns',
+    url: '/api/metadata/columns',
     method: 'put',
     data
   })

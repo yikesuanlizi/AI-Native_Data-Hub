@@ -9,12 +9,18 @@ export default {
   theme: {
     extend: {
       colors: {
-        // 与 Element Plus 默认主题色对齐
+        // 数据中台专业配色：深海蓝体系
         primary: {
-          DEFAULT: '#409eff',
-          light: '#79bbff',
-          dark: '#337ecc',
-          darker: '#2a6db5'
+          DEFAULT: '#0284c7',
+          light: '#0ea5e9',
+          dark: '#0369a1',
+          darker: '#075985'
+        },
+        // AI 强调色：青色，区别于主色
+        accent: {
+          DEFAULT: '#0891b2',
+          light: '#06b6d4',
+          dark: '#0e7490'
         }
       }
     }

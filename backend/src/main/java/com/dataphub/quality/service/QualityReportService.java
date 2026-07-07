@@ -20,8 +20,10 @@ public interface QualityReportService extends IService<QualityReport> {
      * @param pageNum  页码
      * @param pageSize 每页大小
      * @param taskId   任务ID（可选）
+     * @param startDate 开始日期（可选）
+     * @param endDate   结束日期（可选）
      */
-    PageResult<QualityReport> list(int pageNum, int pageSize, Long taskId);
+    PageResult<QualityReport> list(int pageNum, int pageSize, Long taskId, LocalDate startDate, LocalDate endDate);
 
     /**
      * 查询报告详情

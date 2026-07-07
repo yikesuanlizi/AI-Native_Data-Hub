@@ -15,7 +15,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * 质量规则服务实现
@@ -27,6 +30,15 @@ import java.util.List;
 @RequiredArgsConstructor
 public class QualityRuleServiceImpl extends ServiceImpl<QualityRuleMapper, QualityRule> implements QualityRuleService {
 
+    private static final Map<String, Set<String>> CATEGORY_TYPE_MAPPING = Map.of(
+            "completeness", Set.of("NOT_NULL"),
+            "uniqueness", Set.of("UNIQUE"),
+            "accuracy", Set.of("RANGE", "NOT_NEGATIVE"),
+            "consistency", Set.of("FK"),
+            "timeliness", Set.of(),
+            "validity", Set.of("REGEXP", "ENUM")
+    );
+
     @Override
     public PageResult<QualityRule> list(int pageNum, int pageSize, String keyword, String ruleType, String severity) {
         LambdaQueryWrapper<QualityRule> wrapper = new LambdaQueryWrapper<>();
@@ -35,7 +47,16 @@ public class QualityRuleServiceImpl extends ServiceImpl<QualityRuleMapper, Quali
                     .or().like(QualityRule::getRuleCode, keyword));
         }
         if (StringUtils.hasText(ruleType)) {
-            wrapper.eq(QualityRule::getRuleType, ruleType);
+            Set<String> typeSet = CATEGORY_TYPE_MAPPING.get(ruleType.toLowerCase());
+            if (typeSet != null) {
+                if (!typeSet.isEmpty()) {
+                    wrapper.in(QualityRule::getRuleType, typeSet);
+                } else {
+                    wrapper.eq(QualityRule::getRuleType, "_____not_exist_____");
+                }
+            } else {
+                wrapper.eq(QualityRule::getRuleType, ruleType);
+            }
         }
         if (StringUtils.hasText(severity)) {
             wrapper.eq(QualityRule::getSeverity, severity);

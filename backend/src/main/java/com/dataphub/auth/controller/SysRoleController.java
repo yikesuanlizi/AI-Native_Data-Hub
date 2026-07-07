@@ -14,6 +14,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * 角色管理控制器
@@ -22,7 +24,7 @@ import java.util.List;
  */
 @Tag(name = "角色管理", description = "角色 CRUD / 分配权限")
 @RestController
-@RequestMapping("/sys/role")
+@RequestMapping("/api/sys/role")
 @RequiredArgsConstructor
 @SaCheckLogin
 public class SysRoleController {
@@ -36,9 +38,9 @@ public class SysRoleController {
     public R<IPage<SysRole>> page(
             @RequestParam(defaultValue = "1") long pageNum,
             @RequestParam(defaultValue = "10") long pageSize,
-            @RequestParam(required = false) String roleName,
+            @RequestParam(required = false) String keyword,
             @RequestParam(required = false) Integer status) {
-        return R.ok(sysRoleService.pageRoles(pageNum, pageSize, roleName, status));
+        return R.ok(sysRoleService.pageRoles(pageNum, pageSize, keyword, status));
     }
 
     @Operation(summary = "角色列表（不分页，下拉选择用）")
@@ -80,18 +82,21 @@ public class SysRoleController {
     }
 
     @Operation(summary = "给角色分配权限")
-    @PostMapping("/{id}/permissions")
+    @PutMapping("/{id}/permissions")
     @SaCheckPermission("sys:role:assign")
     public R<Void> assignPermissions(@PathVariable("id") Long roleId,
-                                     @RequestBody List<Long> permissionIds) {
+                                     @RequestBody Map<String, List<Long>> body) {
+        List<Long> permissionIds = body.get("permissionIds");
         sysRoleService.assignPermissions(roleId, permissionIds);
         return R.ok();
     }
 
-    @Operation(summary = "查询角色已分配的权限列表")
+    @Operation(summary = "查询角色已分配的权限ID列表")
     @GetMapping("/{id}/permissions")
     @SaCheckPermission("sys:role:query")
-    public R<List<SysPermission>> rolePermissions(@PathVariable("id") Long roleId) {
-        return R.ok(sysPermissionService.getPermissionsByRoleId(roleId));
+    public R<List<Long>> rolePermissions(@PathVariable("id") Long roleId) {
+        List<SysPermission> perms = sysPermissionService.getPermissionsByRoleId(roleId);
+        List<Long> ids = perms.stream().map(SysPermission::getId).collect(Collectors.toList());
+        return R.ok(ids);
     }
 }

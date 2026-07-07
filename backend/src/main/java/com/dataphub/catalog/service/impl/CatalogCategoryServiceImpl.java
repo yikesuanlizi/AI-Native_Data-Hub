@@ -3,7 +3,9 @@ package com.dataphub.catalog.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.dataphub.catalog.entity.CatalogAsset;
 import com.dataphub.catalog.entity.CatalogCategory;
+import com.dataphub.catalog.mapper.CatalogAssetMapper;
 import com.dataphub.catalog.mapper.CatalogCategoryMapper;
 import com.dataphub.catalog.service.CatalogCategoryService;
 import com.dataphub.common.BusinessException;
@@ -29,6 +31,8 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class CatalogCategoryServiceImpl extends ServiceImpl<CatalogCategoryMapper, CatalogCategory> implements CatalogCategoryService {
+
+    private final CatalogAssetMapper catalogAssetMapper;
 
     @Override
     public PageResult<CatalogCategory> list(int pageNum, int pageSize, String keyword) {
@@ -57,6 +61,17 @@ public class CatalogCategoryServiceImpl extends ServiceImpl<CatalogCategoryMappe
         // 一次查出全部分类，内存递归构建树
         List<CatalogCategory> all = baseMapper.selectList(new LambdaQueryWrapper<CatalogCategory>()
                 .orderByAsc(CatalogCategory::getSortOrder));
+        // 统计每个分类的资产数量
+        List<CatalogAsset> allAssets = catalogAssetMapper.selectList(new LambdaQueryWrapper<CatalogAsset>()
+                .select(CatalogAsset::getCategoryId));
+        Map<Long, Long> assetCountMap = allAssets.stream()
+                .filter(a -> a.getCategoryId() != null)
+                .collect(Collectors.groupingBy(CatalogAsset::getCategoryId, Collectors.counting()));
+        // 为每个分类设置资产数量
+        for (CatalogCategory category : all) {
+            long count = assetCountMap.getOrDefault(category.getId(), 0L);
+            category.setAssetCount((int) count);
+        }
         // 按 parentId 分组
         Map<Long, List<CatalogCategory>> grouped = all.stream()
                 .collect(Collectors.groupingBy(c -> c.getParentId() == null ? 0L : c.getParentId()));
@@ -65,6 +80,11 @@ public class CatalogCategoryServiceImpl extends ServiceImpl<CatalogCategoryMappe
             List<CatalogCategory> children = grouped.getOrDefault(category.getId(), new ArrayList<>());
             children.sort(Comparator.comparingInt(c -> c.getSortOrder() == null ? 0 : c.getSortOrder()));
             category.setChildren(children);
+            // 累加子分类的资产数量
+            int childAssetCount = children.stream()
+                    .mapToInt(c -> c.getAssetCount() == null ? 0 : c.getAssetCount())
+                    .sum();
+            category.setAssetCount((category.getAssetCount() == null ? 0 : category.getAssetCount()) + childAssetCount);
         }
         // 返回根节点（parentId 为 0）
         List<CatalogCategory> roots = grouped.getOrDefault(0L, new ArrayList<>());

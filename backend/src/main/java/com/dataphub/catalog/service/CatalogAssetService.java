@@ -14,15 +14,16 @@ import java.util.List;
 public interface CatalogAssetService extends IService<CatalogAsset> {
 
     /**
-     * 分页查询资产（可按分类/标签/关键字过滤）
+     * 分页查询资产（可按分类/标签/关键字/类型过滤）
      *
      * @param pageNum    页码
      * @param pageSize   每页条数
      * @param categoryId 分类ID
      * @param tagId      标签ID
      * @param keyword    关键字（资产名称/编码）
+     * @param assetType  资产类型
      */
-    PageResult<CatalogAsset> list(int pageNum, int pageSize, Long categoryId, Long tagId, String keyword);
+    PageResult<CatalogAsset> list(int pageNum, int pageSize, Long categoryId, Long tagId, String keyword, String assetType);
 
     /**
      * 获取资产详情（含关联标签列表）

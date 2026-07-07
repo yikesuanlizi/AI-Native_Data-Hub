@@ -40,10 +40,16 @@ public class QualityReportServiceImpl extends ServiceImpl<QualityReportMapper, Q
     private final QualityTaskLogMapper qualityTaskLogMapper;
 
     @Override
-    public PageResult<QualityReport> list(int pageNum, int pageSize, Long taskId) {
+    public PageResult<QualityReport> list(int pageNum, int pageSize, Long taskId, LocalDate startDate, LocalDate endDate) {
         LambdaQueryWrapper<QualityReport> wrapper = new LambdaQueryWrapper<>();
         if (taskId != null) {
             wrapper.eq(QualityReport::getTaskId, taskId);
+        }
+        if (startDate != null) {
+            wrapper.ge(QualityReport::getReportDate, startDate);
+        }
+        if (endDate != null) {
+            wrapper.le(QualityReport::getReportDate, endDate);
         }
         wrapper.orderByDesc(QualityReport::getReportDate);
 

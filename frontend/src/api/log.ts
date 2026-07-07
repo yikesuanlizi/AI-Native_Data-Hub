@@ -1,4 +1,4 @@
-import request from '@/utils/request'
+import request from '@/api/request'
 
 /** 日志记录分页查询 */
 export function getLogRecordPage(params: any) {

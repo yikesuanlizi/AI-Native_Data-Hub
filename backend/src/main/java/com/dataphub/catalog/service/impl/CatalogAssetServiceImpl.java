@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.dataphub.catalog.entity.CatalogAsset;
 import com.dataphub.catalog.entity.CatalogAssetTag;
+import com.dataphub.catalog.entity.CatalogCategory;
 import com.dataphub.catalog.entity.CatalogTag;
 import com.dataphub.catalog.mapper.CatalogAssetMapper;
 import com.dataphub.catalog.mapper.CatalogTagMapper;
@@ -37,14 +38,17 @@ public class CatalogAssetServiceImpl extends ServiceImpl<CatalogAssetMapper, Cat
     private final CatalogAssetTagService catalogAssetTagService;
 
     @Override
-    public PageResult<CatalogAsset> list(int pageNum, int pageSize, Long categoryId, Long tagId, String keyword) {
+    public PageResult<CatalogAsset> list(int pageNum, int pageSize, Long categoryId, Long tagId, String keyword, String assetType) {
         MPJLambdaWrapper<CatalogAsset> wrapper = new MPJLambdaWrapper<CatalogAsset>()
-                .selectAll(CatalogAsset.class);
+                .selectAll(CatalogAsset.class)
+                .selectAs(CatalogCategory::getCategoryName, CatalogAsset::getCategoryName)
+                .leftJoin(CatalogCategory.class, CatalogCategory::getId, CatalogAsset::getCategoryId);
         if (StringUtils.hasText(keyword)) {
             wrapper.and(w -> w.like(CatalogAsset::getAssetName, keyword)
                     .or().like(CatalogAsset::getAssetCode, keyword));
         }
         wrapper.eq(categoryId != null, CatalogAsset::getCategoryId, categoryId);
+        wrapper.eq(StringUtils.hasText(assetType), CatalogAsset::getAssetType, assetType.toUpperCase());
         // 按标签过滤时连表 catalog_asset_tag
         if (tagId != null) {
             wrapper.innerJoin(CatalogAssetTag.class, CatalogAssetTag::getAssetId, CatalogAsset::getId)

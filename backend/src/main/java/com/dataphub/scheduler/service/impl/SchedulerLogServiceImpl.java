@@ -28,16 +28,25 @@ import java.util.List;
 public class SchedulerLogServiceImpl extends ServiceImpl<SchedulerLogMapper, SchedulerLog> implements SchedulerLogService {
 
     @Override
-    public PageResult<SchedulerLog> list(int pageNum, int pageSize, Long jobId, String status, String triggerType) {
+    public PageResult<SchedulerLog> list(int pageNum, int pageSize, Long jobId, String jobName, String status, String triggerType, String startDate, String endDate) {
         LambdaQueryWrapper<SchedulerLog> wrapper = new LambdaQueryWrapper<>();
         if (jobId != null) {
             wrapper.eq(SchedulerLog::getJobId, jobId);
+        }
+        if (StringUtils.hasText(jobName)) {
+            wrapper.like(SchedulerLog::getJobName, jobName);
         }
         if (StringUtils.hasText(status)) {
             wrapper.eq(SchedulerLog::getStatus, status);
         }
         if (StringUtils.hasText(triggerType)) {
             wrapper.eq(SchedulerLog::getTriggerType, triggerType);
+        }
+        if (StringUtils.hasText(startDate)) {
+            wrapper.ge(SchedulerLog::getStartTime, LocalDateTime.parse(startDate + "T00:00:00"));
+        }
+        if (StringUtils.hasText(endDate)) {
+            wrapper.le(SchedulerLog::getStartTime, LocalDateTime.parse(endDate + "T23:59:59"));
         }
         wrapper.orderByDesc(SchedulerLog::getCreateTime);
 

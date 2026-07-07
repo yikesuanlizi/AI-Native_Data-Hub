@@ -1,4 +1,4 @@
-import request from '@/utils/request'
+import request from '@/api/request'
 
 /* ===================== 工作流定义 ===================== */
 

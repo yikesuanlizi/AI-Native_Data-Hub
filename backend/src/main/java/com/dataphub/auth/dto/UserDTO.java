@@ -23,6 +23,9 @@ public class UserDTO {
     @Schema(description = "密码（新增时必填，BCrypt 加密存储）")
     private String password;
 
+    @Schema(description = "昵称")
+    private String nickname;
+
     @Schema(description = "真实姓名")
     private String realName;
 
@@ -37,6 +40,9 @@ public class UserDTO {
 
     @Schema(description = "状态：1启用 0禁用")
     private Integer status;
+
+    @Schema(description = "备注")
+    private String remark;
 
     @Schema(description = "角色ID列表")
     private java.util.List<Long> roleIds;

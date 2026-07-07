@@ -9,6 +9,12 @@ const routes: RouteRecordRaw[] = [
     meta: { title: '登录', requiresAuth: false }
   },
   {
+    path: '/register',
+    name: 'Register',
+    component: () => import('@/views/login/Register.vue'),
+    meta: { title: '注册', requiresAuth: false }
+  },
+  {
     path: '/',
     component: () => import('@/layouts/MainLayout.vue'),
     redirect: '/dashboard',
@@ -27,6 +33,12 @@ const routes: RouteRecordRaw[] = [
         name: 'Datasource',
         component: () => import('@/views/datasource/Datasource.vue'),
         meta: { title: '数据源管理', icon: 'DataBoard' }
+      },
+      {
+        path: 'datasource/:id',
+        name: 'DatasourceDetail',
+        component: () => import('@/views/datasource/DatasourceDetail.vue'),
+        meta: { title: '数据源详情', requiresAuth: true }
       },
       {
         path: 'sql-studio',
@@ -139,6 +151,13 @@ const routes: RouteRecordRaw[] = [
         name: 'RoleList',
         component: () => import('@/views/system/RoleList.vue'),
         meta: { title: '角色权限', icon: 'User' }
+      },
+      // 个人中心
+      {
+        path: 'profile',
+        name: 'Profile',
+        component: () => import('@/views/profile/Profile.vue'),
+        meta: { title: '个人中心', icon: 'User' }
       }
     ]
   }

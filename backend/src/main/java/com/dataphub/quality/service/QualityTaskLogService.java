@@ -1,7 +1,9 @@
 package com.dataphub.quality.service;
 
 import com.baomidou.mybatisplus.extension.service.IService;
+import com.dataphub.common.PageResult;
 import com.dataphub.quality.entity.QualityTaskLog;
+import com.dataphub.quality.vo.QualityTaskLogVO;
 
 import java.util.List;
 
@@ -11,6 +13,11 @@ import java.util.List;
  * @author DataHub
  */
 public interface QualityTaskLogService extends IService<QualityTaskLog> {
+
+    /**
+     * 分页查询执行日志
+     */
+    PageResult<QualityTaskLogVO> page(int pageNum, int pageSize, String ruleName, Integer result);
 
     /**
      * 按任务查询日志

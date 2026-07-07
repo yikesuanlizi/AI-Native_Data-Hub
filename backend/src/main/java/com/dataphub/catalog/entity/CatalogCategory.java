@@ -39,4 +39,8 @@ public class CatalogCategory extends BaseEntity {
     @TableField(exist = false)
     private List<CatalogCategory> children;
 
+    /** 资产数量（非数据库字段） */
+    @TableField(exist = false)
+    private Integer assetCount;
+
 }

@@ -1,5 +1,6 @@
 <template>
   <el-container class="layout-container">
+    <FloatingChat />
     <el-aside :width="sidebarCollapsed ? '64px' : '220px'" class="sidebar">
       <div class="logo">
         <span v-if="!sidebarCollapsed" class="logo-text">Data Hub</span>
@@ -11,8 +12,8 @@
         :collapse="sidebarCollapsed"
         router
         unique-opened
-        background-color="#1f2937"
-        text-color="#9ca3af"
+        background-color="#0f172a"
+        text-color="#94a3b8"
         active-text-color="#ffffff"
         class="menu"
       >
@@ -95,31 +96,8 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
-import {
-  Fold,
-  Expand,
-  ArrowDown,
-  HomeFilled,
-  DataBoard,
-  EditPen,
-  Grid,
-  Cpu,
-  Connection,
-  Share,
-  Files,
-  DataAnalysis,
-  List,
-  Bell,
-  Document,
-  Setting,
-  User,
-  UserFilled,
-  Monitoring,
-  ChatDotRound,
-  Cog,
-  Coin
-} from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import FloatingChat from '@/components/FloatingChat.vue'
 
 interface MenuItem {
   path?: string
@@ -154,7 +132,7 @@ const menuGroups: MenuItem[] = [
   },
   {
     title: '数据治理',
-    icon: 'Monitoring',
+    icon: 'DataAnalysis',
     children: [
       { path: '/quality', title: '数据质量', icon: 'DataAnalysis' },
       { path: '/scheduler', title: '调度中心', icon: 'List' },
@@ -173,8 +151,8 @@ const menuGroups: MenuItem[] = [
     title: 'AI 中心',
     icon: 'Cpu',
     children: [
-      { path: '/ai-center', title: 'AI 配置中心', icon: 'Cog' },
-      { path: '/ai-monitor', title: 'AI 监控', icon: 'Monitoring' },
+      { path: '/ai-center', title: 'AI 配置中心', icon: 'Setting' },
+      { path: '/ai-monitor', title: 'AI 监控', icon: 'DataAnalysis' },
       { path: '/knowledge', title: '知识库问答', icon: 'ChatDotRound' },
       { path: '/multi-agent', title: '多 Agent 编排', icon: 'Share' }
     ]
@@ -232,7 +210,7 @@ function handleCommand(command: string) {
       ElMessage.success('已退出登录')
     }).catch(() => {})
   } else if (command === 'profile') {
-    ElMessage.info('个人中心功能开发中')
+    router.push('/profile')
   }
 }
 
@@ -251,7 +229,7 @@ onMounted(() => {
 }
 
 .sidebar {
-  background-color: #1f2937;
+  background-color: #0f172a;
   transition: width 0.3s;
   overflow-x: hidden;
   overflow-y: auto;
@@ -262,10 +240,11 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  background: #0369a1;
   color: #fff;
   font-size: 20px;
   font-weight: 700;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .logo-text {
@@ -308,7 +287,7 @@ onMounted(() => {
 }
 
 .ai-mode-switch {
-  --el-switch-on-color: #667eea;
+  --el-switch-on-color: #0891b2;
 }
 
 .user-info {
@@ -340,15 +319,15 @@ onMounted(() => {
 }
 
 :deep(.el-sub-menu__title:hover) {
-  background-color: #2d3748 !important;
+  background-color: #1e293b !important;
 }
 
 :deep(.el-menu-item:hover) {
-  background-color: #2d3748 !important;
+  background-color: #1e293b !important;
 }
 
 :deep(.el-menu-item.is-active) {
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%) !important;
+  background: #0369a1 !important;
   color: #fff !important;
 }
 </style>

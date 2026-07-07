@@ -27,8 +27,9 @@ public class CatalogAssetController {
             @RequestParam(defaultValue = "10") int pageSize,
             @RequestParam(required = false) Long categoryId,
             @RequestParam(required = false) Long tagId,
-            @RequestParam(required = false) String keyword) {
-        return R.ok(catalogAssetService.list(pageNum, pageSize, categoryId, tagId, keyword));
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String assetType) {
+        return R.ok(catalogAssetService.list(pageNum, pageSize, categoryId, tagId, keyword, assetType));
     }
 
     @GetMapping("/{id}")
