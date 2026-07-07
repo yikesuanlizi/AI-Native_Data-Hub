@@ -1,6 +1,5 @@
 package com.dataphub.config;
 
-import cn.dev33.satoken.interceptor.SaInterceptor;
 import cn.dev33.satoken.stp.StpUtil;
 import com.dataphub.common.TenantContext;
 import lombok.extern.slf4j.Slf4j;
@@ -21,14 +20,16 @@ public class WebMvcConfig implements WebMvcConfigurer {
     public void addCorsMappings(CorsRegistry registry) {
         registry.addMapping("/**")
                 .allowedOriginPatterns("*")
-                .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
+                .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH")
                 .allowedHeaders("*")
+                .exposedHeaders("Authorization", "Content-Disposition")
                 .allowCredentials(true)
                 .maxAge(3600);
     }
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
+        // 租户上下文拦截器：在 SaTokenConfig 的 SaInterceptor(order=1) 之后执行
         registry.addInterceptor(new HandlerInterceptor() {
             @Override
             public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
@@ -53,21 +54,9 @@ public class WebMvcConfig implements WebMvcConfigurer {
             public void afterCompletion(HttpServletRequest request, HttpServletResponse response, Object handler, Exception ex) {
                 TenantContext.clear();
             }
-        }).addPathPatterns("/**");
+        }).addPathPatterns("/**").order(2);
 
-        registry.addInterceptor(new SaInterceptor(handle -> StpUtil.checkLogin()))
-                .addPathPatterns("/**")
-                .excludePathPatterns(
-                        "/api/auth/login",
-                        "/api/auth/logout",
-                        "/api/auth/register",
-                        "/api/auth/captcha",
-                        "/error",
-                        "/doc.html",
-                        "/webjars/**",
-                        "/v3/api-docs/**",
-                        "/swagger-resources/**"
-                );
+        // 注意：SaInterceptor 已在 SaTokenConfig 中注册（order=1），此处不再重复注册
     }
 
 }

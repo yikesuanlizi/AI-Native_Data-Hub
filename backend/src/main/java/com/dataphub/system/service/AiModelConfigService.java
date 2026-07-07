@@ -52,8 +52,9 @@ public class AiModelConfigService {
         if (config == null) {
             throw new BusinessException(ResultCode.MODEL_CONFIG_NOT_FOUND);
         }
+        // 不返回明文密钥给前端，只标记是否已配置
         if (config.getApiKey() != null && !config.getApiKey().isEmpty()) {
-            config.setPlainApiKey(AesEncryptor.decrypt(config.getApiKey()));
+            config.setPlainApiKey("******");
         }
         return config;
     }
@@ -157,6 +158,7 @@ public class AiModelConfigService {
         return config;
     }
 
+    @SuppressWarnings("unused")
     public List<AiModelConfig> listAvailable() {
         LambdaQueryWrapper<AiModelConfig> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(AiModelConfig::getStatus, 1);

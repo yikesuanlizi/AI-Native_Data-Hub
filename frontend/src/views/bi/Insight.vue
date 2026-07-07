@@ -241,6 +241,15 @@ function handleCopyResult() {
   })
 }
 
+// 简易 HTML 过滤，移除 <script>、on* 事件属性、<iframe>，规避 v-html XSS 风险
+function sanitizeHtml(html: string): string {
+  return html
+    .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<\/?script[^>]*>/gi, '')
+    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/<iframe[^>]*>[\s\S]*?<\/iframe>/gi, '')
+}
+
 // 简易 markdown 渲染（不依赖外部库）
 const renderedMarkdown = computed(() => {
   const md = insightResult.value?.markdown || ''
@@ -257,7 +266,7 @@ const renderedMarkdown = computed(() => {
     .replace(/^---$/gm, '<hr/>')
     .replace(/\n{2,}/g, '</p><p>')
     .replace(/\n/g, '<br/>')
-  return '<p>' + html + '</p>'
+  return sanitizeHtml('<p>' + html + '</p>')
 })
 
 onMounted(() => {

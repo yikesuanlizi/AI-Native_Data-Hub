@@ -4,7 +4,7 @@ import request from '@/api/request'
 
 export const useAppStore = defineStore('app', () => {
   const sidebarCollapsed = ref<boolean>(false)
-  const aiModeEnabled = ref<boolean>(true)
+  const aiModeEnabled = ref<boolean>(false)
   const aiEnabled = ref<boolean>(false)
   const agentReady = ref<boolean>(false)
   const currentDatasourceId = ref<number | null>(null)
@@ -14,11 +14,16 @@ export const useAppStore = defineStore('app', () => {
   }
 
   function toggleAiMode() {
+    if (!aiEnabled.value) return
     aiModeEnabled.value = !aiModeEnabled.value
     localStorage.setItem('aiModeEnabled', aiModeEnabled.value ? 'true' : 'false')
   }
 
   function setAiModeEnabled(val: boolean) {
+    if (!aiEnabled.value) {
+      aiModeEnabled.value = false
+      return
+    }
     aiModeEnabled.value = val
     localStorage.setItem('aiModeEnabled', val ? 'true' : 'false')
   }
@@ -29,18 +34,24 @@ export const useAppStore = defineStore('app', () => {
       if (res.code === 200 && res.data) {
         aiEnabled.value = res.data.aiEnabled ?? false
         agentReady.value = res.data.agentReady ?? false
+        // AI 模式开关跟随后端状态：后端未启用则强制关闭
+        if (!aiEnabled.value) {
+          aiModeEnabled.value = false
+          localStorage.removeItem('aiModeEnabled')
+        } else {
+          // 后端启用时，读取用户上次选择
+          const saved = localStorage.getItem('aiModeEnabled')
+          aiModeEnabled.value = saved === null ? true : saved === 'true'
+        }
       }
     } catch {
       aiEnabled.value = false
       agentReady.value = false
+      aiModeEnabled.value = false
     }
   }
 
   function initFromStorage() {
-    const savedAiMode = localStorage.getItem('aiModeEnabled')
-    if (savedAiMode !== null) {
-      aiModeEnabled.value = savedAiMode === 'true'
-    }
     fetchAiStatus()
   }
 

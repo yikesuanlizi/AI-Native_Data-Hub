@@ -167,7 +167,6 @@ import {
   Monitor, Management, User, Clock, MagicStick
 } from '@element-plus/icons-vue'
 import DashboardPreview from '@/components/DashboardPreview.vue'
-import { dashboardLayouts } from '@/mock/dashboardLayouts'
 import { pageDashboards, pageDatasets } from '@/api/bi'
 import { useAppStore } from '@/stores/app'
 import request from '@/api/request'
@@ -293,17 +292,15 @@ const currentDashboardInfo = computed(() => {
 
 const currentLayout = computed(() => {
   const info = currentDashboardInfo.value
-  // 优先使用后端 layout_json
   if (info && info.layoutJson) {
     try {
       const layout = JSON.parse(info.layoutJson)
       if (Array.isArray(layout) && layout.length > 0) return layout
     } catch {
-      // 解析失败，fallback 到 mock
+      // 解析失败，返回空数组
     }
   }
-  // fallback 到前端 mock
-  return dashboardLayouts[currentDashboard.value] || []
+  return []
 })
 
 function getCatColor(category: string) {
@@ -319,10 +316,6 @@ function getCatIcon(category: string) {
 function openDashboard(code: string) {
   currentDashboard.value = code
   viewingDashboard.value = true
-  loading.value = true
-  setTimeout(() => {
-    loading.value = false
-  }, 400)
 }
 
 function closeDashboard() {

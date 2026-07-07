@@ -4,13 +4,11 @@ import cn.dev33.satoken.stp.StpUtil;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.dataphub.common.R;
-import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -45,40 +43,6 @@ public class AiMonitorController {
     };
     private static final String[] STATUSES = {"SUCCESS", "SUCCESS", "SUCCESS", "SUCCESS", "FAILED"};
     private static final String[] USERS = {"admin", "zhangsan", "lisi", "wangwu"};
-
-    @PostConstruct
-    public void initDemoData() {
-        // 仅在开发环境生成演示数据，生产环境不生成
-        // TODO: 后续接入真实 AI 调用记录持久化后移除此方法
-        Random random = new Random(42);
-        LocalDateTime now = LocalDateTime.now();
-        for (int i = 0; i < 156; i++) {
-            AiCallRecordVO record = new AiCallRecordVO();
-            record.setId(callIdGenerator.incrementAndGet());
-            record.setTraceId(UUID.randomUUID().toString().replace("-", ""));
-            record.setSkillName(SKILLS[random.nextInt(SKILLS.length)]);
-            record.setModel(MODELS[random.nextInt(MODELS.length)]);
-            record.setUsername(USERS[random.nextInt(USERS.length)]);
-            int promptTokens = 500 + random.nextInt(3000);
-            int completionTokens = 100 + random.nextInt(1500);
-            record.setPromptTokens(promptTokens);
-            record.setCompletionTokens(completionTokens);
-            record.setTotalTokens(promptTokens + completionTokens);
-            double cost = (promptTokens * 0.0000015 + completionTokens * 0.000002) * 7.2;
-            record.setCost(Math.round(cost * 10000) / 10000.0);
-            int duration = 200 + random.nextInt(5000);
-            record.setDuration(duration);
-            String status = STATUSES[random.nextInt(STATUSES.length)];
-            record.setStatus("SUCCESS".equals(status) ? 1 : 0);
-            record.setErrorMessage("FAILED".equals(status) ? "模型调用超时，请稍后重试" : null);
-            record.setCreateTime(now.minusMinutes(random.nextInt(60 * 24 * 7))
-                    .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
-            record.setRequest("SELECT * FROM users WHERE status = 1 ORDER BY create_time DESC LIMIT 100");
-            record.setResponse("-- 优化后的查询语句\nSELECT id, username, nickname, email\nFROM users\nWHERE status = 1\nORDER BY create_time DESC\nLIMIT 100;");
-            callRecords.add(record);
-        }
-        log.info("AI监控演示数据初始化完成，共 {} 条记录", callRecords.size());
-    }
 
     // ==================== 统计概览 ====================
 

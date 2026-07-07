@@ -6,25 +6,16 @@
     </div>
 
     <div class="qa-layout">
-      <!-- 左侧：知识库 / 历史 -->
+      <!-- 左侧：历史 -->
       <div class="side-panel card-wrapper">
-        <div class="panel-title">知识库</div>
-        <el-select
-          v-model="knowledgeBaseId"
-          placeholder="选择知识库"
-          filterable
-          style="width: 100%; margin-bottom: 12px"
-          @change="handleKbChange"
-        >
-          <el-option
-            v-for="kb in knowledgeBaseList"
-            :key="kb.id"
-            :label="kb.name"
-            :value="kb.id"
-          />
-        </el-select>
+        <div class="panel-title">AI 问答</div>
+        <div class="kb-info">
+          <el-tag :type="appStore.aiEnabled ? 'success' : 'danger'" size="small">
+            {{ appStore.aiEnabled ? 'AI 服务已启用' : 'AI 服务未启用' }}
+          </el-tag>
+        </div>
 
-        <div class="panel-title">历史会话</div>
+        <div class="panel-title" style="margin-top: 16px">历史会话</div>
         <div class="history-list">
           <div v-if="historyList.length === 0" class="empty-tip">暂无历史</div>
           <div
@@ -43,9 +34,6 @@
       <div class="chat-panel card-wrapper">
         <div class="chat-header">
           <span>智能问答</span>
-          <span v-if="currentKb" class="current-kb">
-            当前知识库：{{ currentKb.name }}
-          </span>
         </div>
 
         <div ref="chatBoxRef" class="chat-body">
@@ -115,14 +103,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, nextTick, onMounted } from 'vue'
+import { ref, nextTick, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Refresh, User, ChatDotRound, Loading, Promotion } from '@element-plus/icons-vue'
 import { chatWithAi } from '@/api/agent'
+import { useAppStore } from '@/stores/app'
 
-const knowledgeBaseId = ref<number | string>('')
-const knowledgeBaseList = ref<any[]>([])
-const currentKb = ref<any>(null)
+const appStore = useAppStore()
 const question = ref('')
 const asking = ref(false)
 const chatBoxRef = ref<HTMLElement>()
@@ -137,19 +124,6 @@ interface Message {
 const messages = ref<Message[]>([])
 const historyList = ref<any[]>([])
 
-function handleKbChange(val: any) {
-  currentKb.value = knowledgeBaseList.value.find((k) => k.id === val) || null
-}
-
-async function fetchKnowledgeBases() {
-  // 暂用占位数据，实际由 @/api/knowledge 提供
-  knowledgeBaseList.value = [
-    { id: 1, name: '企业数据资产知识库' },
-    { id: 2, name: 'SQL 语法知识库' },
-    { id: 3, name: '产品文档知识库' }
-  ]
-}
-
 function handleEnter(e: KeyboardEvent) {
   if (e.shiftKey) return
   e.preventDefault()
@@ -160,10 +134,6 @@ async function handleAsk() {
   const q = question.value.trim()
   if (!q) {
     ElMessage.warning('请输入问题')
-    return
-  }
-  if (!knowledgeBaseId.value) {
-    ElMessage.warning('请选择知识库')
     return
   }
   const now = new Date().toLocaleString()
@@ -263,7 +233,7 @@ function renderMarkdown(md: string) {
 }
 
 onMounted(() => {
-  fetchKnowledgeBases()
+  // 无需初始化，直接问答
 })
 </script>
 
@@ -293,6 +263,9 @@ onMounted(() => {
   font-size: 14px;
   font-weight: 600;
   margin-bottom: 12px;
+}
+.kb-info {
+  margin-bottom: 8px;
 }
 .history-list {
   flex: 1;
