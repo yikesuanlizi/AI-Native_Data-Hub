@@ -31,3 +31,16 @@ export function explainSql(sql: string) {
     baseURL: import.meta.env.VITE_AI_BASE_URL || '/ai'
   })
 }
+
+/**
+ * 通用 AI 技能调用
+ * @param skillName 技能名称，例如 field-describe | lineage-parse
+ * @param prompt    提示文本（通常是字段名 / 表名 / SQL 等）
+ */
+export function callAiSkill(skillName: string, prompt: string) {
+  return request({
+    url: `/api/ai/skill/${skillName}`,
+    method: 'post',
+    data: { prompt }
+  })
+}

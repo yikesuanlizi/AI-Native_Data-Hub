@@ -22,5 +22,17 @@ export default defineConfig({
         rewrite: (path) => path.replace(/^\/ai-api/, '/api')
       }
     }
+  },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vendor-vue': ['vue', 'vue-router', 'pinia'],
+          'vendor-element': ['element-plus', '@element-plus/icons-vue'],
+          'vendor-echarts': ['echarts'],
+        }
+      }
+    },
+    chunkSizeWarningLimit: 600
   }
 })

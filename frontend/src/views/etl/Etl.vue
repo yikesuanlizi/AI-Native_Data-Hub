@@ -2,9 +2,20 @@
   <div class="page-container">
     <div class="page-header">
       <h2 class="page-title">ETL 工程</h2>
-      <el-button type="primary" :icon="Plus" @click="handleAddPipeline">
-        新增 Pipeline
-      </el-button>
+      <div class="header-actions">
+        <el-button
+          v-if="appStore.aiModeEnabled && appStore.aiEnabled"
+          type="success"
+          plain
+          :icon="MagicStick"
+          @click="handleOpenAiGen"
+        >
+          AI 生成管线
+        </el-button>
+        <el-button type="primary" :icon="Plus" @click="handleAddPipeline">
+          新增 Pipeline
+        </el-button>
+      </div>
     </div>
 
     <div class="etl-layout">
@@ -205,13 +216,83 @@
         <el-button type="primary" @click="handleSubmitNode">确定</el-button>
       </template>
     </el-dialog>
+
+    <!-- AI 生成管线弹窗 -->
+    <el-dialog
+      v-model="aiDialogVisible"
+      title="AI 生成 ETL 管线"
+      width="680px"
+      destroy-on-close
+    >
+      <el-form label-position="top">
+        <el-form-item label="自然语言描述">
+          <el-input
+            v-model="aiPrompt"
+            type="textarea"
+            :rows="4"
+            placeholder="例如：从 MySQL 同步用户表到 PostgreSQL，每天凌晨 2 点执行"
+            :disabled="aiLoading"
+          />
+        </el-form-item>
+        <div class="ai-action-bar">
+          <el-button
+            type="primary"
+            :loading="aiLoading"
+            :disabled="!aiPrompt.trim()"
+            @click="handleAiGenerate"
+          >
+            生成配置
+          </el-button>
+          <el-button @click="handleClearAiResult" :disabled="aiLoading || !aiResult">
+            清空结果
+          </el-button>
+        </div>
+      </el-form>
+
+      <div v-if="aiLoading" class="ai-loading">
+        <el-icon class="is-loading" :size="32"><Loading /></el-icon>
+        <div class="ai-loading-text">AI 正在生成管线配置...</div>
+      </div>
+
+      <div v-else-if="aiResult" class="ai-result">
+        <div class="ai-result-meta">
+          <el-tag size="small" :type="aiResult.success ? 'success' : 'danger'">
+            {{ aiResult.success ? '生成成功' : '生成失败' }}
+          </el-tag>
+          <el-tag size="small" v-if="aiResult.model">{{ aiResult.model }}</el-tag>
+          <el-tag size="small" type="warning" v-if="aiResult.latencyMs">
+            {{ aiResult.latencyMs }}ms
+          </el-tag>
+          <el-tag size="small" v-if="aiParseError" type="danger">
+            配置解析失败
+          </el-tag>
+        </div>
+        <pre class="ai-content">{{ aiResult.content || '暂无结果' }}</pre>
+        <div v-if="aiParseError" class="ai-parse-tip">
+          无法解析为 JSON 配置，请修改描述后重试，或手动复制结果使用。
+        </div>
+      </div>
+
+      <template #footer>
+        <el-button @click="aiDialogVisible = false">关闭</el-button>
+        <el-button
+          type="success"
+          :disabled="!aiResult || !aiResult.success || !!aiParseError"
+          @click="handleApplyAiConfig"
+        >
+          应用配置
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox, FormInstance } from 'element-plus'
-import { Plus, Search, Refresh } from '@element-plus/icons-vue'
+import { Plus, Search, Refresh, MagicStick, Loading } from '@element-plus/icons-vue'
+import { useAppStore } from '@/stores/app'
+import { callAiSkill, type SkillOutput } from '@/api/sqlstudio'
 import {
   pageEtlPipelines,
   getEtlPipelineDetail,
@@ -220,6 +301,8 @@ import {
   deleteEtlPipeline,
   executeEtlPipeline
 } from '@/api/etl'
+
+const appStore = useAppStore()
 
 // ============ Pipeline 列表 ============
 const pipelineLoading = ref(false)
@@ -505,6 +588,125 @@ async function handleDeleteNode(row: any) {
   }
 }
 
+// ============ AI 生成管线 ============
+const aiDialogVisible = ref(false)
+const aiPrompt = ref('')
+const aiLoading = ref(false)
+const aiResult = ref<SkillOutput | null>(null)
+const aiParseError = ref<string>('')
+const aiParsedConfig = ref<any>(null)
+
+function handleOpenAiGen() {
+  aiPrompt.value = ''
+  aiResult.value = null
+  aiParseError.value = ''
+  aiParsedConfig.value = null
+  aiDialogVisible.value = true
+}
+
+function handleClearAiResult() {
+  aiResult.value = null
+  aiParseError.value = ''
+  aiParsedConfig.value = null
+}
+
+/**
+ * 从 AI 返回的内容中提取 JSON 配置。
+ * 支持：纯 JSON、```json ... ``` 代码块、含前后说明文本的 JSON。
+ */
+function extractJson(content: string): any | null {
+  if (!content) return null
+  // 1. 优先尝试从 ```json ... ``` 代码块中提取
+  const codeBlockMatch = content.match(/```(?:json)?\s*([\s\S]*?)```/i)
+  const candidate = codeBlockMatch ? codeBlockMatch[1].trim() : content.trim()
+  // 2. 直接尝试整体解析
+  try {
+    return JSON.parse(candidate)
+  } catch {
+    // ignore
+  }
+  // 3. 尝试从字符串中截取第一个 { 到最后一个 } 的子串
+  const start = candidate.indexOf('{')
+  const end = candidate.lastIndexOf('}')
+  if (start !== -1 && end !== -1 && end > start) {
+    try {
+      return JSON.parse(candidate.substring(start, end + 1))
+    } catch {
+      // ignore
+    }
+  }
+  return null
+}
+
+async function handleAiGenerate() {
+  const prompt = aiPrompt.value.trim()
+  if (!prompt) {
+    ElMessage.warning('请输入自然语言描述')
+    return
+  }
+  aiLoading.value = true
+  aiResult.value = null
+  aiParseError.value = ''
+  aiParsedConfig.value = null
+  try {
+    const result = await callAiSkill('etl-pipeline-gen', prompt)
+    aiResult.value = result
+    if (!result.success) {
+      ElMessage.warning(result.content || 'AI 生成失败')
+      return
+    }
+    const parsed = extractJson(result.content || '')
+    if (!parsed) {
+      aiParseError.value = '无法解析为 JSON 配置'
+      return
+    }
+    aiParsedConfig.value = parsed
+  } catch (e: any) {
+    aiResult.value = {
+      content: 'AI 调用失败: ' + (e?.message || '未知错误'),
+      success: false,
+      structured: null,
+      fallback: null,
+      inputTokens: 0,
+      outputTokens: 0,
+      model: null,
+      strategyLevel: null,
+      latencyMs: null
+    }
+  } finally {
+    aiLoading.value = false
+  }
+}
+
+/**
+ * 将 AI 生成的配置应用到新增 Pipeline 表单。
+ * 支持的字段：pipelineName、pipelineCode、description、datasourceId、
+ * targetDatasourceId、scheduleCron、status。
+ */
+function handleApplyAiConfig() {
+  const cfg = aiParsedConfig.value
+  if (!cfg) {
+    ElMessage.warning('没有可应用的配置')
+    return
+  }
+  // 进入新增模式并预填表单
+  pipelineIsEdit.value = false
+  pipelineDialogTitle.value = '新增 Pipeline（AI 生成）'
+  Object.assign(pipelineForm, {
+    id: null,
+    pipelineName: cfg.pipelineName || cfg.name || '',
+    pipelineCode: cfg.pipelineCode || cfg.code || '',
+    description: cfg.description || cfg.desc || '',
+    datasourceId: cfg.datasourceId ?? cfg.sourceDatasourceId ?? null,
+    targetDatasourceId: cfg.targetDatasourceId ?? null,
+    scheduleCron: cfg.scheduleCron || cfg.cron || '',
+    status: cfg.status ?? 1
+  })
+  aiDialogVisible.value = false
+  pipelineDialogVisible.value = true
+  ElMessage.success('已应用 AI 生成的配置，请检查并保存')
+}
+
 onMounted(() => {
   fetchPipelines()
 })
@@ -536,5 +738,52 @@ onMounted(() => {
   font-size: 13px;
   color: var(--el-color-primary);
   font-weight: normal;
+}
+.header-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.ai-action-bar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.ai-loading {
+  text-align: center;
+  padding: 60px 0;
+  color: #909399;
+}
+.ai-loading-text {
+  margin-top: 12px;
+  font-size: 14px;
+}
+.ai-result {
+  padding: 0 4px;
+}
+.ai-result-meta {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+.ai-content {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 14px;
+  line-height: 1.8;
+  color: #303133;
+  background: #f9f9f9;
+  padding: 16px;
+  border-radius: 8px;
+  border: 1px solid #ebeef5;
+  max-height: 360px;
+  overflow: auto;
+  margin: 0;
+}
+.ai-parse-tip {
+  margin-top: 12px;
+  color: #f56c6c;
+  font-size: 13px;
 }
 </style>

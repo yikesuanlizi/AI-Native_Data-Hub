@@ -3,6 +3,7 @@ package com.dataphub.config;
 import cn.dev33.satoken.interceptor.SaInterceptor;
 import cn.dev33.satoken.stp.StpUtil;
 import com.dataphub.common.TenantContext;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
@@ -12,6 +13,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.web.servlet.HandlerInterceptor;
 
+@Slf4j
 @Configuration
 public class WebMvcConfig implements WebMvcConfigurer {
 
@@ -37,9 +39,12 @@ public class WebMvcConfig implements WebMvcConfigurer {
                         String tenantId = (String) StpUtil.getSession().get("tenantId");
                         if (tenantId != null) {
                             TenantContext.setTenantId(tenantId);
+                        } else {
+                            log.warn("已登录用户 userId={} 的 session 中缺少 tenantId，租户过滤将不生效", userId);
                         }
                     }
-                } catch (Exception ignored) {
+                } catch (Exception e) {
+                    log.error("设置租户上下文失败: {}", e.getMessage(), e);
                 }
                 return true;
             }

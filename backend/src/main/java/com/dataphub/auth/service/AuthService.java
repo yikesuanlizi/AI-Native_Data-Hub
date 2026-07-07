@@ -41,14 +41,22 @@ public class AuthService {
     private static final String DEFAULT_ROLE_CODE = "user";
 
     public LoginVO login(LoginDTO loginDTO) {
-        LambdaQueryWrapper<SysUser> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(SysUser::getUsername, loginDTO.getUsername());
-        if (loginDTO.getTenantCode() != null && !loginDTO.getTenantCode().isEmpty()) {
-            wrapper.eq(SysUser::getTenantId, loginDTO.getTenantCode());
+        // 1. 解析租户：未传 tenantCode 时默认 'system'
+        String tenantCode = StringUtils.hasText(loginDTO.getTenantCode()) ? loginDTO.getTenantCode() : "system";
+        SysTenant tenant = sysTenantService.getByCode(tenantCode);
+        if (tenant == null) {
+            throw new BusinessException(ResultCode.TENANT_NOT_FOUND);
         }
-        wrapper.last("limit 1");
+        if (tenant.getStatus() != null && tenant.getStatus() == 0) {
+            throw new BusinessException("租户已被禁用，请联系管理员");
+        }
+        String tenantId = String.valueOf(tenant.getId());
 
-        SysUser user = sysUserMapper.selectOne(wrapper);
+        // 2. 按租户ID + 用户名查询用户（使用 apply 确保 bigint 类型匹配）
+        SysUser user = sysUserMapper.selectOne(new LambdaQueryWrapper<SysUser>()
+                .eq(SysUser::getUsername, loginDTO.getUsername())
+                .apply("tenant_id = {0}", Long.parseLong(tenantId))
+                .last("limit 1"));
         if (user == null) {
             throw new BusinessException(ResultCode.USER_NOT_FOUND);
         }
@@ -68,6 +76,18 @@ public class AuthService {
 
         String token = StpUtil.getTokenValue();
 
+        // 3. 加载用户角色
+        List<String> roles = new ArrayList<>();
+        List<SysUserRole> userRoles = sysUserRoleMapper.selectList(
+                new LambdaQueryWrapper<SysUserRole>().eq(SysUserRole::getUserId, user.getId()));
+        if (!userRoles.isEmpty()) {
+            List<Long> roleIds = userRoles.stream().map(SysUserRole::getRoleId).toList();
+            List<SysRole> roleList = sysRoleMapper.selectBatchIds(roleIds);
+            for (SysRole role : roleList) {
+                roles.add(role.getRoleCode());
+            }
+        }
+
         LoginVO vo = new LoginVO();
         vo.setToken(token);
         vo.setUserId(user.getId());
@@ -75,11 +95,11 @@ public class AuthService {
         vo.setNickname(user.getNickname());
         vo.setAvatar(user.getAvatar());
         vo.setTenantId(user.getTenantId());
-        vo.setTenantName(user.getTenantId());
-        vo.setRoles(new ArrayList<>());
+        vo.setTenantName(tenant.getTenantName());
+        vo.setRoles(roles);
         vo.setPermissions(new ArrayList<>());
 
-        log.info("用户登录成功: {}", user.getUsername());
+        log.info("用户登录成功: username={}, tenant={}", user.getUsername(), tenantCode);
         return vo;
     }
 

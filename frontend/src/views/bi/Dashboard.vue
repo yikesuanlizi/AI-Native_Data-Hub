@@ -18,6 +18,13 @@
           <el-option label="每5分钟" value="300" />
         </el-select>
         <el-button :icon="Refresh" @click="refreshCurrent">刷新</el-button>
+        <el-button
+          v-if="aiModeEnabled && appStore.aiEnabled"
+          type="success"
+          plain
+          :icon="MagicStick"
+          @click="openAiGenerate"
+        >AI 生成仪表盘</el-button>
       </div>
     </div>
 
@@ -94,19 +101,79 @@
         />
       </div>
     </div>
+
+    <!-- AI 生成仪表盘对话框 -->
+    <el-dialog
+      v-model="aiGenerateVisible"
+      title="AI 生成仪表盘"
+      width="520px"
+      :close-on-click-modal="false"
+      append-to-body
+    >
+      <el-form :model="aiForm" label-width="90px" v-loading="aiGenerateLoading">
+        <el-form-item label="数据集" required>
+          <el-select
+            v-model="aiForm.datasetId"
+            placeholder="请选择数据集"
+            filterable
+            style="width: 100%"
+          >
+            <el-option
+              v-for="ds in datasetList"
+              :key="ds.id"
+              :label="ds.datasetName"
+              :value="ds.id"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="仪表盘名称" required>
+          <el-input
+            v-model="aiForm.dashboardName"
+            placeholder="请输入仪表盘名称"
+            maxlength="50"
+            show-word-limit
+          />
+        </el-form-item>
+        <el-form-item label="描述">
+          <el-input
+            v-model="aiForm.description"
+            type="textarea"
+            :rows="4"
+            placeholder="描述你想要的仪表盘内容，例如：展示销售额趋势、TOP10 客户、地区分布等"
+            maxlength="200"
+            show-word-limit
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="aiGenerateVisible = false">取消</el-button>
+        <el-button
+          type="success"
+          plain
+          :loading="aiGenerateLoading"
+          @click="submitAiGenerate"
+        >生成</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, reactive, onMounted, onUnmounted } from 'vue'
+import { ElMessage } from 'element-plus'
 import {
   Search, Refresh, Download, ArrowLeft,
   DataAnalysis, TrendCharts, Coin, OfficeBuilding,
-  Monitor, Management, User, Clock
+  Monitor, Management, User, Clock, MagicStick
 } from '@element-plus/icons-vue'
 import DashboardPreview from '@/components/DashboardPreview.vue'
 import { dashboardLayouts } from '@/mock/dashboardLayouts'
-import { pageDashboards } from '@/api/bi'
+import { pageDashboards, pageDatasets } from '@/api/bi'
+import { useAppStore } from '@/stores/app'
+import request from '@/api/request'
+
+const appStore = useAppStore()
+const aiModeEnabled = computed(() => appStore.aiModeEnabled)
 
 const searchKeyword = ref('')
 const activeCategory = ref('sales')
@@ -119,6 +186,16 @@ let refreshTimer: number | null = null
 
 // 仪表盘列表（来自后端 API）
 const dashboardList = ref<any[]>([])
+
+// AI 生成仪表盘相关状态
+const aiGenerateVisible = ref(false)
+const aiGenerateLoading = ref(false)
+const datasetList = ref<any[]>([])
+const aiForm = reactive({
+  datasetId: '' as number | string,
+  dashboardName: '',
+  description: ''
+})
 
 // 分类静态配置
 const categoryConfig = [
@@ -261,6 +338,47 @@ async function loadDashboards() {
     dashboardList.value = []
   } finally {
     listLoading.value = false
+  }
+}
+
+// 打开 AI 生成对话框
+async function openAiGenerate() {
+  aiForm.datasetId = ''
+  aiForm.dashboardName = ''
+  aiForm.description = ''
+  aiGenerateVisible.value = true
+  // 加载数据集列表
+  try {
+    const res: any = await pageDatasets({ pageNum: 1, pageSize: 200 })
+    datasetList.value = res?.data?.records || res?.data || []
+  } catch (e) {
+    datasetList.value = []
+  }
+}
+
+// 提交 AI 生成仪表盘
+async function submitAiGenerate() {
+  if (!aiForm.datasetId) {
+    ElMessage.warning('请选择数据集')
+    return
+  }
+  if (!aiForm.dashboardName.trim()) {
+    ElMessage.warning('请输入仪表盘名称')
+    return
+  }
+  aiGenerateLoading.value = true
+  try {
+    await request.post('/api/ai/dashboard/generate', {
+      datasetId: aiForm.datasetId,
+      dashboardName: aiForm.dashboardName.trim()
+    })
+    ElMessage.success('AI 仪表盘生成成功')
+    aiGenerateVisible.value = false
+    await loadDashboards()
+  } catch (e) {
+    // 错误已由请求拦截器统一提示
+  } finally {
+    aiGenerateLoading.value = false
   }
 }
 

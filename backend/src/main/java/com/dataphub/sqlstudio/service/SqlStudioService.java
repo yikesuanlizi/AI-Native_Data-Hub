@@ -38,6 +38,16 @@ public class SqlStudioService {
         String password = AesEncryptor.decrypt(ds.getPassword());
         String sqlTrimmed = sql.trim();
         String sqlType = detectSqlType(sqlTrimmed);
+
+        // 安全限制：只允许 SELECT/SHOW/DESCRIBE/EXPLAIN 查询，阻止 DDL/DML
+        if (!isQueryAllowed(sqlType)) {
+            SqlExecuteResult blocked = new SqlExecuteResult();
+            blocked.setSuccess(false);
+            blocked.setSqlType(sqlType);
+            blocked.setErrorMessage("安全限制：SQL Studio 仅允许查询操作（SELECT/SHOW/DESCRIBE/EXPLAIN），不允许执行 DDL/DML 语句");
+            blocked.setMessage("操作被拒绝");
+            return blocked;
+        }
         long startTime = System.currentTimeMillis();
 
         SqlExecuteResult result = new SqlExecuteResult();
@@ -223,6 +233,11 @@ public class SqlStudioService {
         if (upper.startsWith("DESC") || upper.startsWith("DESCRIBE")) return "DESCRIBE";
         if (upper.startsWith("EXPLAIN")) return "EXPLAIN";
         return "OTHER";
+    }
+
+    private boolean isQueryAllowed(String sqlType) {
+        return "SELECT".equals(sqlType) || "SHOW".equals(sqlType)
+                || "DESCRIBE".equals(sqlType) || "EXPLAIN".equals(sqlType);
     }
 
 }

@@ -59,6 +59,17 @@
           <div class="table-header">
             <h3>{{ selectedTable.tableName }}</h3>
             <el-tag>{{ selectedTable.tableComment || '无注释' }}</el-tag>
+            <el-button
+              v-if="appStore.aiModeEnabled && appStore.aiEnabled"
+              type="warning"
+              plain
+              size="small"
+              :icon="Connection"
+              :loading="lineageLoading"
+              @click="handleLineageParse"
+            >
+              AI 解析血缘
+            </el-button>
           </div>
 
           <el-tabs v-model="activeTab">
@@ -76,6 +87,24 @@
                 </el-table-column>
                 <el-table-column prop="columnDefault" label="默认值" width="120" />
                 <el-table-column prop="columnComment" label="注释" min-width="200" />
+                <el-table-column
+                  v-if="appStore.aiModeEnabled && appStore.aiEnabled"
+                  label="AI 操作"
+                  width="140"
+                  fixed="right"
+                >
+                  <template #default="{ row }">
+                    <el-button
+                      type="primary"
+                      link
+                      size="small"
+                      :loading="describeLoadingMap[row.columnName]"
+                      @click="handleFieldDescribe(row)"
+                    >
+                      AI 生成描述
+                    </el-button>
+                  </template>
+                </el-table-column>
               </el-table>
             </el-tab-pane>
             <el-tab-pane label="索引信息" name="indexes">
@@ -110,14 +139,42 @@
         </div>
       </div>
     </div>
+
+    <!-- AI 血缘解析结果抽屉 -->
+    <el-drawer
+      v-model="lineageDrawerVisible"
+      title="AI 血缘解析结果"
+      direction="rtl"
+      size="520px"
+    >
+      <div class="lineage-content" v-loading="lineageLoading">
+        <el-descriptions :column="1" border>
+          <el-descriptions-item label="目标表">
+            {{ lineageResult?.tableName || selectedTable?.tableName }}
+          </el-descriptions-item>
+          <el-descriptions-item label="解析模型">
+            {{ lineageResult?.model || '-' }}
+          </el-descriptions-item>
+          <el-descriptions-item label="耗时(ms)">
+            {{ lineageResult?.latencyMs ?? '-' }}
+          </el-descriptions-item>
+        </el-descriptions>
+        <div class="lineage-section-title">血缘关系</div>
+        <pre class="lineage-text">{{ lineageResult?.content || '暂无血缘信息' }}</pre>
+      </div>
+    </el-drawer>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Refresh, Grid } from '@element-plus/icons-vue'
+import { Refresh, Grid, Connection } from '@element-plus/icons-vue'
 import { getDatasourceList } from '@/api/datasource'
+import { useAppStore } from '@/stores/app'
+import { callAiSkill } from '@/api/ai'
+
+const appStore = useAppStore()
 
 const selectedDatasourceId = ref<number | null>(null)
 const datasourceList = ref<any[]>([])
@@ -125,6 +182,14 @@ const tableSearch = ref('')
 const tableLoading = ref(false)
 const selectedTable = ref<any>(null)
 const activeTab = ref('columns')
+
+// AI 字段描述生成：每个字段一个 loading 状态
+const describeLoadingMap = ref<Record<string, boolean>>({})
+
+// AI 血缘解析
+const lineageLoading = ref(false)
+const lineageDrawerVisible = ref(false)
+const lineageResult = ref<any>(null)
 
 const mockTables = [
   {
@@ -236,6 +301,67 @@ function formatSize(bytes: number) {
   return (bytes / 1073741824).toFixed(2) + ' GB'
 }
 
+/**
+ * AI 生成字段描述
+ * 调用 field-describe 技能，将返回的描述填入字段注释
+ */
+async function handleFieldDescribe(row: any) {
+  if (!row?.columnName) {
+    ElMessage.warning('字段名缺失，无法生成描述')
+    return
+  }
+  describeLoadingMap.value[row.columnName] = true
+  try {
+    const res: any = await callAiSkill('field-describe', row.columnName)
+    const data = res?.data
+    const desc = data?.content || data?.structured || ''
+    if (desc) {
+      row.columnComment = desc
+      ElMessage.success(`字段 ${row.columnName} 的描述已生成`)
+    } else {
+      ElMessage.warning('AI 未返回有效描述')
+    }
+  } catch (e: any) {
+    ElMessage.error('AI 生成描述失败：' + (e?.message || '未知错误'))
+  } finally {
+    describeLoadingMap.value[row.columnName] = false
+  }
+}
+
+/**
+ * AI 解析表血缘
+ * 调用 lineage-parse 技能，在抽屉中展示血缘关系
+ */
+async function handleLineageParse() {
+  if (!selectedTable.value?.tableName) {
+    ElMessage.warning('请先选择一个表')
+    return
+  }
+  lineageLoading.value = true
+  lineageDrawerVisible.value = true
+  lineageResult.value = null
+  try {
+    const res: any = await callAiSkill('lineage-parse', selectedTable.value.tableName)
+    const data = res?.data || {}
+    lineageResult.value = {
+      tableName: selectedTable.value.tableName,
+      content: data.content || data.structured || '',
+      model: data.model ?? null,
+      latencyMs: data.latencyMs ?? null
+    }
+    if (data.success === false) {
+      ElMessage.warning('AI 血缘解析返回降级结果')
+    } else {
+      ElMessage.success('血缘解析完成')
+    }
+  } catch (e: any) {
+    ElMessage.error('AI 血缘解析失败：' + (e?.message || '未知错误'))
+    lineageResult.value = { tableName: selectedTable.value.tableName, content: '解析失败，请稍后重试' }
+  } finally {
+    lineageLoading.value = false
+  }
+}
+
 onMounted(() => {
   fetchDatasourceList()
 })
@@ -328,6 +454,31 @@ onMounted(() => {
   font-size: 18px;
   font-weight: 600;
   color: #303133;
+}
+
+.lineage-content {
+  padding: 0 8px;
+}
+
+.lineage-section-title {
+  margin: 16px 0 8px;
+  font-weight: 600;
+  color: #303133;
+  font-size: 14px;
+}
+
+.lineage-text {
+  margin: 0;
+  padding: 12px;
+  background: #f5f7fa;
+  border-radius: 6px;
+  font-family: 'Consolas', 'Monaco', monospace;
+  font-size: 13px;
+  color: #303133;
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 60vh;
+  overflow-y: auto;
 }
 
 @media (max-width: 768px) {
