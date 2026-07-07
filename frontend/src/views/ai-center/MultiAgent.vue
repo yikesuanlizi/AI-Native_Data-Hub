@@ -134,6 +134,7 @@ import { ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Promotion, Loading } from '@element-plus/icons-vue'
 import { startMultiAgentTask } from '@/api/agent'
+import { sanitizeHtml } from '@/utils/sanitize'
 
 const submitting = ref(false)
 const currentTaskId = ref<string | number>('')
@@ -308,15 +309,6 @@ function getAgentStatusType(status: string) {
     failed: 'danger'
   }
   return map[status] || 'info'
-}
-
-// 简易 HTML 过滤，移除 <script>、on* 事件属性、<iframe>，规避 v-html XSS 风险
-function sanitizeHtml(html: string): string {
-  return html
-    .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
-    .replace(/<\/?script[^>]*>/gi, '')
-    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/<iframe[^>]*>[\s\S]*?<\/iframe>/gi, '')
 }
 
 function renderMarkdown(md: string) {

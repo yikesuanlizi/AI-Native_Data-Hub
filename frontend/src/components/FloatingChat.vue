@@ -110,6 +110,7 @@ import { ChatDotRound, Minus, User, Loading, Promotion } from '@element-plus/ico
 import { useChatStore } from '@/stores/chat'
 import { useAppStore } from '@/stores/app'
 import { chatWithAi } from '@/api/agent'
+import { sanitizeHtml } from '@/utils/sanitize'
 
 const chatStore = useChatStore()
 const appStore = useAppStore()
@@ -189,15 +190,6 @@ async function scrollToBottom() {
   if (chatBoxRef.value) {
     chatBoxRef.value.scrollTop = chatBoxRef.value.scrollHeight
   }
-}
-
-// 简易 HTML 过滤，移除 <script>、on* 事件属性、<iframe>，规避 v-html XSS 风险
-function sanitizeHtml(html: string): string {
-  return html
-    .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
-    .replace(/<\/?script[^>]*>/gi, '')
-    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/<iframe[^>]*>[\s\S]*?<\/iframe>/gi, '')
 }
 
 function renderMarkdown(md: string) {

@@ -85,6 +85,12 @@ datahub:
       - sys_user_role
       - sys_role_permission
       - ai_model_provider
+  cors:
+    allowed-origins:
+      - http://localhost:3000
+      - http://localhost:5173
+      - http://127.0.0.1:3000
+      - http://127.0.0.1:5173
   ai:
     enabled: true
     default-provider: openai

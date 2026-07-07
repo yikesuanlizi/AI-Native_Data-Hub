@@ -3,6 +3,7 @@ package com.dataphub.ai.strategy;
 import cn.hutool.crypto.SecureUtil;
 import com.dataphub.ai.models.ModelConfig;
 import com.dataphub.ai.models.ModelConfigService;
+import com.dataphub.ai.monitor.AiCallRecordService;
 import com.dataphub.ai.skills.Skill;
 import com.dataphub.ai.skills.SkillInput;
 import com.dataphub.ai.skills.SkillOutput;
@@ -24,6 +25,7 @@ public class AiRouter {
     private final RuleStrategy ruleStrategy;
     private final FallbackManager fallbackManager;
     private final ModelConfigService modelConfigService;
+    private final AiCallRecordService aiCallRecordService;
 
     @Value("${datahub.ai.enabled:false}")
     private boolean aiEnabled;
@@ -37,7 +39,23 @@ public class AiRouter {
 
     public SkillOutput route(String skillName, SkillInput input) {
         long startTime = System.currentTimeMillis();
+        SkillOutput result = doRoute(skillName, input, startTime);
+        // 统一记录调用日志
+        aiCallRecordService.recordCall(
+                skillName,
+                result.getModel(),
+                result.getSuccess() != null && result.getSuccess(),
+                result.getInputTokens(),
+                result.getOutputTokens(),
+                result.getLatencyMs() != null ? result.getLatencyMs() : 0,
+                result.getSuccess() != null && !result.getSuccess() ? result.getContent() : null,
+                input.getContent(),
+                result.getContent()
+        );
+        return result;
+    }
 
+    private SkillOutput doRoute(String skillName, SkillInput input, long startTime) {
         Skill<SkillInput> skill = skillMap.get(skillName);
         if (skill == null) {
             return SkillOutput.builder()

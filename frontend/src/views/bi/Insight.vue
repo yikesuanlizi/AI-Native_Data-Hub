@@ -161,6 +161,7 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { MagicStick, Loading } from '@element-plus/icons-vue'
 import { pageDatasets, generateInsight } from '@/api/bi'
+import { sanitizeHtml } from '@/utils/sanitize'
 
 const datasetList = ref<any[]>([])
 const currentDataset = ref<any>(null)
@@ -239,15 +240,6 @@ function handleCopyResult() {
   }).catch(() => {
     ElMessage.error('复制失败')
   })
-}
-
-// 简易 HTML 过滤，移除 <script>、on* 事件属性、<iframe>，规避 v-html XSS 风险
-function sanitizeHtml(html: string): string {
-  return html
-    .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
-    .replace(/<\/?script[^>]*>/gi, '')
-    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/<iframe[^>]*>[\s\S]*?<\/iframe>/gi, '')
 }
 
 // 简易 markdown 渲染（不依赖外部库）

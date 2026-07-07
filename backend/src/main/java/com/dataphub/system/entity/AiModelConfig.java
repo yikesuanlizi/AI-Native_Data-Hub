@@ -20,7 +20,7 @@ public class AiModelConfig extends BaseEntity {
     private String provider;
     private String modelName;
     private String modelType;
-    /** 数据库存储的加密密钥，不接收前端直接传入（防止明文落库） */
+    /** 数据库存储的加密密钥，不参与 JSON 序列化/反序列化 */
     @JsonIgnore
     private String apiKey;
     @JsonProperty("baseUrl")
@@ -34,9 +34,14 @@ public class AiModelConfig extends BaseEntity {
     private Integer isDefault;
     private String remark;
 
-    /** 前端传入的明文密钥，Service 层加密后写入 apiKey */
+    /** 前端传入的明文密钥，Service 层加密后写入 apiKey。WRITE_ONLY: 反序列化可读，序列化不输出 */
     @TableField(exist = false)
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     @JsonAlias("apiKey")
     private String plainApiKey;
+
+    /** 是否已配置 API Key（只读，由 Service 层设置） */
+    @TableField(exist = false)
+    private Boolean hasApiKey;
 
 }

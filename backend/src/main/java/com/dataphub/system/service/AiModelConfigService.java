@@ -43,7 +43,10 @@ public class AiModelConfigService {
                 .orderByDesc(AiModelConfig::getCreateTime);
 
         Page<AiModelConfig> page = aiModelConfigMapper.selectPage(new Page<>(pageNum, pageSize), wrapper);
-        page.getRecords().forEach(c -> c.setApiKey(null));
+        page.getRecords().forEach(c -> {
+            c.setHasApiKey(c.getApiKey() != null && !c.getApiKey().isEmpty());
+            c.setApiKey(null);
+        });
         return PageResult.of(page.getRecords(), page.getTotal(), pageNum, pageSize);
     }
 
@@ -52,10 +55,9 @@ public class AiModelConfigService {
         if (config == null) {
             throw new BusinessException(ResultCode.MODEL_CONFIG_NOT_FOUND);
         }
-        // 不返回明文密钥给前端，只标记是否已配置
-        if (config.getApiKey() != null && !config.getApiKey().isEmpty()) {
-            config.setPlainApiKey("******");
-        }
+        config.setHasApiKey(config.getApiKey() != null && !config.getApiKey().isEmpty());
+        config.setApiKey(null);
+        config.setPlainApiKey(null);
         return config;
     }
 
@@ -152,13 +154,14 @@ public class AiModelConfigService {
             wrapper.last("limit 1");
             config = aiModelConfigMapper.selectOne(wrapper);
         }
-        if (config != null && config.getApiKey() != null) {
-            config.setPlainApiKey(AesEncryptor.decrypt(config.getApiKey()));
+        if (config != null) {
+            config.setHasApiKey(config.getApiKey() != null && !config.getApiKey().isEmpty());
+            config.setApiKey(null);
+            config.setPlainApiKey(null);
         }
         return config;
     }
 
-    @SuppressWarnings("unused")
     public List<AiModelConfig> listAvailable() {
         LambdaQueryWrapper<AiModelConfig> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(AiModelConfig::getStatus, 1);
@@ -166,7 +169,10 @@ public class AiModelConfigService {
                 .orderByAsc(AiModelConfig::getProvider)
                 .orderByAsc(AiModelConfig::getModelName);
         List<AiModelConfig> list = aiModelConfigMapper.selectList(wrapper);
-        list.forEach(c -> c.setApiKey(null));
+        list.forEach(c -> {
+            c.setHasApiKey(c.getApiKey() != null && !c.getApiKey().isEmpty());
+            c.setApiKey(null);
+        });
         return list;
     }
 

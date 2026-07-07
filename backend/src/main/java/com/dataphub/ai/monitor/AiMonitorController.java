@@ -11,13 +11,12 @@ import org.springframework.web.bind.annotation.*;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
-import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * AI Monitor Controller
  * <p>
  * 提供调用链查询、成本报表、质量评估接口
+ * 数据来源：AiCallRecordService（由 AiRouter 每次调用写入）
  *
  * @author DataHub
  */
@@ -29,38 +28,26 @@ public class AiMonitorController {
 
     private final AiTracer aiTracer;
     private final CostReportService costReportService;
-
-    private final ConcurrentLinkedQueue<AiCallRecordVO> callRecords = new ConcurrentLinkedQueue<>();
-    private final AtomicLong callIdGenerator = new AtomicLong(0);
-
-    private static final String[] SKILLS = {
-            "sql-generate", "sql-explain", "sql-optimize", "sql-review",
-            "data-analysis", "quality-analyze", "etl-pipeline-gen",
-            "field-describe", "lineage-parse", "dashboard-gen", "log-diagnose"
-    };
-    private static final String[] MODELS = {
-            "gpt-4o-mini", "gpt-4o", "claude-3-opus", "glm-4", "qwen-max"
-    };
-    private static final String[] STATUSES = {"SUCCESS", "SUCCESS", "SUCCESS", "SUCCESS", "FAILED"};
-    private static final String[] USERS = {"admin", "zhangsan", "lisi", "wangwu"};
+    private final AiCallRecordService aiCallRecordService;
 
     // ==================== 统计概览 ====================
 
     @GetMapping("/stats")
     public R<MonitorStatsVO> getStats() {
-        long totalCalls = callRecords.size();
-        long successCount = callRecords.stream().filter(r -> r.getStatus() == 1).count();
+        List<AiCallRecordVO> all = aiCallRecordService.getAllRecords();
+        long totalCalls = all.size();
+        long successCount = all.stream().filter(r -> r.getStatus() == 1).count();
         long failCount = totalCalls - successCount;
-        int totalTokens = callRecords.stream().mapToInt(AiCallRecordVO::getTotalTokens).sum();
-        int promptTokens = callRecords.stream().mapToInt(AiCallRecordVO::getPromptTokens).sum();
-        int completionTokens = callRecords.stream().mapToInt(AiCallRecordVO::getCompletionTokens).sum();
-        double totalCost = callRecords.stream().mapToDouble(AiCallRecordVO::getCost).sum();
+        int totalTokens = all.stream().mapToInt(AiCallRecordVO::getTotalTokens).sum();
+        int promptTokens = all.stream().mapToInt(AiCallRecordVO::getPromptTokens).sum();
+        int completionTokens = all.stream().mapToInt(AiCallRecordVO::getCompletionTokens).sum();
+        double totalCost = all.stream().mapToDouble(AiCallRecordVO::getCost).sum();
 
-        long todayCalls = callRecords.stream()
+        long todayCalls = all.stream()
                 .filter(r -> r.getCreateTime() != null
                         && r.getCreateTime().startsWith(LocalDate.now().format(DateTimeFormatter.ISO_DATE)))
                 .count();
-        double todayCost = callRecords.stream()
+        double todayCost = all.stream()
                 .filter(r -> r.getCreateTime() != null
                         && r.getCreateTime().startsWith(LocalDate.now().format(DateTimeFormatter.ISO_DATE)))
                 .mapToDouble(AiCallRecordVO::getCost).sum();
@@ -91,7 +78,7 @@ public class AiMonitorController {
             @RequestParam(required = false) String startTime,
             @RequestParam(required = false) String endTime) {
 
-        List<AiCallRecordVO> all = new ArrayList<>(callRecords);
+        List<AiCallRecordVO> all = aiCallRecordService.getAllRecords();
         all.sort((a, b) -> {
             if (a.getCreateTime() == null) return 1;
             if (b.getCreateTime() == null) return -1;
@@ -137,6 +124,7 @@ public class AiMonitorController {
             @RequestParam(required = false) String startDate,
             @RequestParam(required = false) String endDate) {
 
+        List<AiCallRecordVO> allRecords = aiCallRecordService.getAllRecords();
         List<CostReportItemVO> result = new ArrayList<>();
         LocalDate start = startDate != null ? LocalDate.parse(startDate) : LocalDate.now().minusDays(6);
         LocalDate end = endDate != null ? LocalDate.parse(endDate) : LocalDate.now();
@@ -145,7 +133,7 @@ public class AiMonitorController {
             case "day" -> {
                 for (LocalDate date = start; !date.isAfter(end); date = date.plusDays(1)) {
                     String dayStr = date.format(DateTimeFormatter.ISO_DATE);
-                    List<AiCallRecordVO> dayRecords = callRecords.stream()
+                    List<AiCallRecordVO> dayRecords = allRecords.stream()
                             .filter(r -> r.getCreateTime() != null && r.getCreateTime().startsWith(dayStr))
                             .toList();
                     result.add(buildReportItem(dayStr, dayRecords));
@@ -153,7 +141,7 @@ public class AiMonitorController {
             }
             case "model" -> {
                 Map<String, List<AiCallRecordVO>> grouped = new HashMap<>();
-                for (AiCallRecordVO r : callRecords) {
+                for (AiCallRecordVO r : allRecords) {
                     if (r.getModel() == null) continue;
                     grouped.computeIfAbsent(r.getModel(), k -> new ArrayList<>()).add(r);
                 }
@@ -164,7 +152,7 @@ public class AiMonitorController {
             }
             case "skill" -> {
                 Map<String, List<AiCallRecordVO>> grouped = new HashMap<>();
-                for (AiCallRecordVO r : callRecords) {
+                for (AiCallRecordVO r : allRecords) {
                     if (r.getSkillName() == null) continue;
                     grouped.computeIfAbsent(r.getSkillName(), k -> new ArrayList<>()).add(r);
                 }
@@ -175,7 +163,7 @@ public class AiMonitorController {
             }
             case "user" -> {
                 Map<String, List<AiCallRecordVO>> grouped = new HashMap<>();
-                for (AiCallRecordVO r : callRecords) {
+                for (AiCallRecordVO r : allRecords) {
                     if (r.getUsername() == null) continue;
                     grouped.computeIfAbsent(r.getUsername(), k -> new ArrayList<>()).add(r);
                 }
@@ -185,7 +173,7 @@ public class AiMonitorController {
                 result.sort((a, b) -> Double.compare(b.getTotalCost(), a.getTotalCost()));
             }
             default -> {
-                result.add(buildReportItem("total", new ArrayList<>(callRecords)));
+                result.add(buildReportItem("total", allRecords));
             }
         }
         return R.ok(result);
@@ -214,7 +202,7 @@ public class AiMonitorController {
                 .build();
     }
 
-    // ==================== 以下为原有接口，保持兼容 ====================
+    // ==================== 链路追踪 ====================
 
     @GetMapping("/traces")
     public List<String> listTraces(@RequestParam(defaultValue = "20") int limit) {
@@ -229,6 +217,7 @@ public class AiMonitorController {
     @DeleteMapping("/traces")
     public void clearTraces() {
         aiTracer.clearAll();
+        aiCallRecordService.clearAll();
     }
 
     @GetMapping("/cost/daily")
