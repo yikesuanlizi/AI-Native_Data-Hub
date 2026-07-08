@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
@@ -13,6 +14,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -93,31 +95,38 @@ public class McpClientImpl implements McpClient {
         return new ArrayList<>(serverRegistry.keySet());
     }
 
+    @Async("mcpExecutor")
     @Override
-    public List<McpToolDefinition> listRemoteTools() {
-        List<McpToolDefinition> all = new ArrayList<>();
-        for (Map.Entry<String, String> entry : serverRegistry.entrySet()) {
-            try {
-                List<McpToolDefinition> tools = fetchTools(entry.getKey(), entry.getValue());
-                all.addAll(tools);
-            } catch (Exception e) {
-                log.warn("拉取 Server {} 工具列表失败: {}", entry.getKey(), e.getMessage());
+    public CompletableFuture<List<McpToolDefinition>> listRemoteTools() {
+        // 异步拉取所有外部 Server 的工具列表（GET /tools/list 网络调用）
+        return CompletableFuture.supplyAsync(() -> {
+            List<McpToolDefinition> all = new ArrayList<>();
+            for (Map.Entry<String, String> entry : serverRegistry.entrySet()) {
+                try {
+                    List<McpToolDefinition> tools = fetchTools(entry.getKey(), entry.getValue());
+                    all.addAll(tools);
+                } catch (Exception e) {
+                    log.warn("拉取 Server {} 工具列表失败: {}", entry.getKey(), e.getMessage());
+                }
             }
-        }
-        return all;
+            return all;
+        });
     }
 
+    @Async("mcpExecutor")
     @Override
-    public McpToolResult callRemoteTool(String serverId, String toolName, Map<String, Object> arguments) {
+    public CompletableFuture<McpToolResult> callRemoteTool(String serverId, String toolName, Map<String, Object> arguments) {
         String serverUrl = serverRegistry.get(serverId);
         if (serverUrl == null) {
-            return McpToolResult.fail("未注册的 MCP Server: " + serverId);
+            return CompletableFuture.completedFuture(McpToolResult.fail("未注册的 MCP Server: " + serverId));
         }
-        return invokeRemoteTool(serverId, serverUrl, toolName, arguments);
+        // 异步发起对外部 MCP Server 的工具调用（POST /tools/call 网络调用）
+        return CompletableFuture.supplyAsync(() -> invokeRemoteTool(serverId, serverUrl, toolName, arguments));
     }
 
+    @Async("mcpExecutor")
     @Override
-    public McpToolResult callRemoteToolByName(String toolName, Map<String, Object> arguments) {
+    public CompletableFuture<McpToolResult> callRemoteToolByName(String toolName, Map<String, Object> arguments) {
         String serverId = toolToServerIndex.get(toolName);
         if (serverId == null) {
             // 索引未命中，全量刷新一次
@@ -129,9 +138,17 @@ public class McpClientImpl implements McpClient {
             serverId = toolToServerIndex.get(toolName);
         }
         if (serverId == null) {
-            return McpToolResult.fail("未找到提供工具 " + toolName + " 的 MCP Server");
+            return CompletableFuture.completedFuture(McpToolResult.fail("未找到提供工具 " + toolName + " 的 MCP Server"));
         }
-        return callRemoteTool(serverId, toolName, arguments);
+        String serverUrl = serverRegistry.get(serverId);
+        if (serverUrl == null) {
+            return CompletableFuture.completedFuture(McpToolResult.fail("未注册的 MCP Server: " + serverId));
+        }
+        final String resolvedServerId = serverId;
+        final String resolvedServerUrl = serverUrl;
+        // 注意：此处不能直接调用 this.callRemoteTool(...)，@Async 自调用不经过 Spring 代理会失效，
+        // 因此直接异步执行 invokeRemoteTool 网络调用逻辑。
+        return CompletableFuture.supplyAsync(() -> invokeRemoteTool(resolvedServerId, resolvedServerUrl, toolName, arguments));
     }
 
     // ============ 私有方法 ============

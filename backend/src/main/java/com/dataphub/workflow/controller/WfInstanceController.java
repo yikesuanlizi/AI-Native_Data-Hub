@@ -45,9 +45,9 @@ public class WfInstanceController {
     }
 
     @PostMapping("/retry/{id}")
-    public R<Void> retry(@PathVariable Long id) {
-        wfInstanceService.retry(id);
-        return R.ok();
+    public R<Long> retry(@PathVariable Long id) {
+        // 返回新创建的 RUNNING 实例 ID，前端可据此轮询实例进度
+        return R.ok(wfInstanceService.retry(id));
     }
 
     @GetMapping("/{instanceId}/nodes")

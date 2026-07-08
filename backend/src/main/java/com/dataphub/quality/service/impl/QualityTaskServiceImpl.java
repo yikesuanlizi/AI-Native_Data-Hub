@@ -13,12 +13,15 @@ import com.dataphub.quality.mapper.QualityTaskLogMapper;
 import com.dataphub.quality.mapper.QualityTaskMapper;
 import com.dataphub.quality.service.QualityTaskService;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 
 /**
  * 质量检查任务服务实现
@@ -31,14 +34,18 @@ public class QualityTaskServiceImpl extends ServiceImpl<QualityTaskMapper, Quali
 
     private final QualityTaskLogMapper qualityTaskLogMapper;
     private final QualityExecutionEngine executionEngine;
+    /** AI 调用线程池，用于异步执行质量检查任务，避免阻塞 Tomcat 主线程 */
+    private final Executor aiExecutor;
 
     /**
      * QualityExecutionEngine 反向注入 QualityTaskService，用 @Lazy 打破循环依赖。
      */
     public QualityTaskServiceImpl(QualityTaskLogMapper qualityTaskLogMapper,
-                                  @Lazy QualityExecutionEngine executionEngine) {
+                                  @Lazy QualityExecutionEngine executionEngine,
+                                  @Qualifier("aiExecutor") Executor aiExecutor) {
         this.qualityTaskLogMapper = qualityTaskLogMapper;
         this.executionEngine = executionEngine;
+        this.aiExecutor = aiExecutor;
     }
 
     @Override
@@ -96,8 +103,16 @@ public class QualityTaskServiceImpl extends ServiceImpl<QualityTaskMapper, Quali
     }
 
     @Override
-    public void execute(Long id) {
-        executionEngine.executeTask(id);
+    public Long execute(Long id) {
+        // 先同步创建 RUNNING 汇总日志并落库（同时更新 lastExecuteTime），拿到 summaryLogId 立即返回给前端；
+        // 再把实际规则执行提交到 aiExecutor 异步线程池，避免阻塞 Tomcat 主线程。
+        // aiExecutor 已挂载 TenantContextTaskDecorator，租户上下文会自动传递到异步线程。
+        // 执行进度与结果通过 GET /api/quality/task/{taskId}/logs 接口轮询 QualityTaskLog 获取。
+        // 说明：QualityTask.status 为启用/禁用语义（1/0），任务执行状态由
+        // QualityTaskLog.checkStatus（RUNNING/SUCCESS/WARNING/FAILED）体现。
+        Long summaryLogId = executionEngine.createRunningSummaryLog(id);
+        CompletableFuture.runAsync(() -> executionEngine.executeTaskAndUpdateSummary(id, summaryLogId), aiExecutor);
+        return summaryLogId;
     }
 
     @Override

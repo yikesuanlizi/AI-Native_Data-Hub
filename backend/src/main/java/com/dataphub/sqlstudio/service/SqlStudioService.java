@@ -15,11 +15,15 @@ import com.dataphub.sqlstudio.entity.SqlHistory;
 import com.dataphub.sqlstudio.mapper.SqlHistoryMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.sql.*;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 
 @Slf4j
 @Service
@@ -28,6 +32,11 @@ public class SqlStudioService {
 
     private final DataSourceMapper dataSourceMapper;
     private final SqlHistoryMapper sqlHistoryMapper;
+
+    /** 日志写入线程池：异步落库 SQL 执行历史，已挂载 TenantContextTaskDecorator 传递租户上下文 */
+    @Autowired
+    @Qualifier("logExecutor")
+    private Executor logExecutor;
 
     public SqlExecuteResult execute(Long datasourceId, String sql, Integer limit) {
         DataSource ds = dataSourceMapper.selectById(datasourceId);
@@ -65,6 +74,8 @@ public class SqlStudioService {
             if (limit != null && limit > 0) {
                 stmt.setMaxRows(limit);
             }
+            // 查询超时 60 秒，防止慢查询无限阻塞（与 SqlExecuteServiceImpl 保持一致）
+            stmt.setQueryTimeout(60);
 
             boolean hasResultSet = stmt.execute(sqlTrimmed);
 
@@ -124,11 +135,14 @@ public class SqlStudioService {
             long executeTime = System.currentTimeMillis() - startTime;
             result.setExecuteTime(executeTime);
             history.setExecuteTime(executeTime);
-            try {
-                sqlHistoryMapper.insert(history);
-            } catch (Exception ex) {
-                log.warn("保存SQL历史失败: {}", ex.getMessage());
-            }
+            // 异步落库 SQL 执行历史（history 在主线程已构建完成），走 logExecutor 避免阻塞查询返回
+            CompletableFuture.runAsync(() -> {
+                try {
+                    sqlHistoryMapper.insert(history);
+                } catch (Exception ex) {
+                    log.warn("保存SQL历史失败: {}", ex.getMessage());
+                }
+            }, logExecutor);
         }
 
         return result;

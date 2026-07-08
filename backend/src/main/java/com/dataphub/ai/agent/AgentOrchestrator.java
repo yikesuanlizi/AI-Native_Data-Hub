@@ -18,6 +18,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Multi-Agent 编排核心
@@ -28,6 +30,9 @@ import java.util.UUID;
 @Component
 @RequiredArgsConstructor
 public class AgentOrchestrator {
+
+    /** LLM 调用超时阈值（秒），与 AiRouter 保持一致 */
+    private static final long LLM_TIMEOUT_SECONDS = 60;
 
     private final AiRouter aiRouter;
     private final AgentMessageBus messageBus;
@@ -112,10 +117,17 @@ public class AgentOrchestrator {
         }
 
         try {
-            Msg response = plannerAgent.call(Msg.builder()
-                    .role(MsgRole.USER)
-                    .textContent("请将以下需求拆解为子任务：\n" + description)
-                    .build()).block();
+            // 用 CompletableFuture + orTimeout 包装，避免 plannerAgent 调用无限阻塞；
+            // 超时或异常时 exceptionally 返回 null，由下方 null 检查降级为单任务
+            Msg response = CompletableFuture.supplyAsync(() -> plannerAgent.call(Msg.builder()
+                            .role(MsgRole.USER)
+                            .textContent("请将以下需求拆解为子任务：\n" + description)
+                            .build()).block())
+                    .orTimeout(LLM_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                    .exceptionally(ex -> {
+                        log.error("plannerAgent 调用超时或异常: {}", ex.getMessage(), ex);
+                        return null;
+                    }).join();
 
             if (response == null || response.getTextContent() == null
                     || response.getTextContent().isBlank()) {
@@ -156,14 +168,30 @@ public class AgentOrchestrator {
                 .build());
 
         try {
-            Msg resp = target.call(Msg.builder()
-                    .role(MsgRole.USER)
-                    .textContent(task.getDescription())
-                    .build()).block();
-            String result = resp != null ? resp.getTextContent() : "无响应";
-            task.setResult(result);
-            task.setStatus(AgentTask.STATUS_SUCCESS);
-            log.info("任务执行成功: taskId={}, assignedTo={}", task.getTaskId(), task.getAssignedTo());
+            // 用 CompletableFuture + orTimeout 包装，避免目标 Agent 调用无限阻塞；
+            // 超时或异常时 exceptionally 返回 null，由下方 null 检查按降级处理
+            Msg resp = CompletableFuture.supplyAsync(() -> target.call(Msg.builder()
+                            .role(MsgRole.USER)
+                            .textContent(task.getDescription())
+                            .build()).block())
+                    .orTimeout(LLM_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                    .exceptionally(ex -> {
+                        log.error("Agent 调用超时或异常: taskId={}, assignedTo={}, err={}",
+                                task.getTaskId(), task.getAssignedTo(), ex.getMessage(), ex);
+                        return null;
+                    }).join();
+            if (resp == null) {
+                // 超时或异常返回 null，按降级处理：标记任务失败
+                task.setResult("Agent 调用超时或异常，请稍后重试");
+                task.setStatus(AgentTask.STATUS_FAILED);
+                log.warn("任务降级（超时/异常）: taskId={}, assignedTo={}",
+                        task.getTaskId(), task.getAssignedTo());
+            } else {
+                String result = resp.getTextContent() != null ? resp.getTextContent() : "无响应";
+                task.setResult(result);
+                task.setStatus(AgentTask.STATUS_SUCCESS);
+                log.info("任务执行成功: taskId={}, assignedTo={}", task.getTaskId(), task.getAssignedTo());
+            }
         } catch (Exception e) {
             task.setResult("执行失败: " + e.getMessage());
             task.setStatus(AgentTask.STATUS_FAILED);

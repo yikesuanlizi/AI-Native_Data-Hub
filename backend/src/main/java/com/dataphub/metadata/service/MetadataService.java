@@ -2,6 +2,7 @@ package com.dataphub.metadata.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.baomidou.mybatisplus.extension.toolkit.Db;
 import com.dataphub.common.AesEncryptor;
 import com.dataphub.common.BusinessException;
 import com.dataphub.common.PageResult;
@@ -14,6 +15,7 @@ import com.dataphub.metadata.mapper.MetaColumnMapper;
 import com.dataphub.metadata.mapper.MetaTableMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -21,6 +23,7 @@ import java.sql.*;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 @Slf4j
 @Service
@@ -69,7 +72,19 @@ public class MetadataService {
         return metaColumnMapper.selectList(wrapper);
     }
 
-    public void syncMetadata(Long datasourceId) {
+    /**
+     * 全量同步数据源元数据（异步执行，走 ragExecutor 线程池）。
+     * <p>
+     * 注意：
+     * 1. 该方法被 MetadataController 直接调用（外部 Bean），@Async 可正常生效；
+     *    不要在本类内部直接调用，否则自调用会导致 @Async 失效。
+     * 2. 表/字段写入改为批量提交（Db.saveBatch），避免逐行 insert 阻塞。
+     * 3. DatabaseMetaData.getTables/getColumns/getPrimaryKeys 属于 JDBC 元数据查询，
+     *    DatabaseMetaData 接口未提供 setQueryTimeout，无法为其设置查询超时；
+     *    Connection 也没有 setQueryTimeout（仅 Statement 有），故此处不强制设置。
+     */
+    @Async("ragExecutor")
+    public CompletableFuture<Void> syncMetadata(Long datasourceId) {
         DataSource ds = dataSourceMapper.selectById(datasourceId);
         if (ds == null) {
             throw new BusinessException(ResultCode.DATA_SOURCE_NOT_FOUND);
@@ -81,9 +96,7 @@ public class MetadataService {
             String schema = ds.getSchemaName();
             String catalog = ds.getDatabaseName();
 
-            List<MetaTable> tablesToSave = new ArrayList<>();
-            List<MetaColumn> columnsToSave = new ArrayList<>();
-
+            // 1. 删除旧元数据（先删字段，再删表）
             LambdaQueryWrapper<MetaTable> delWrapper = new LambdaQueryWrapper<>();
             delWrapper.eq(MetaTable::getDatasourceId, datasourceId);
             List<MetaTable> oldTables = metaTableMapper.selectList(delWrapper);
@@ -94,6 +107,8 @@ public class MetadataService {
             }
             metaTableMapper.delete(delWrapper);
 
+            // 2. 扫描表
+            List<MetaTable> tablesToSave = new ArrayList<>();
             try (ResultSet rs = metaData.getTables(catalog, schema, "%", new String[]{"TABLE"})) {
                 while (rs.next()) {
                     MetaTable table = new MetaTable();
@@ -110,9 +125,15 @@ public class MetadataService {
                 }
             }
 
-            for (MetaTable table : tablesToSave) {
-                metaTableMapper.insert(table);
+            // 3. 批量保存表（主键 ASSIGN_ID，saveBatch 后 id 已生成回填到实体）
+            if (!tablesToSave.isEmpty()) {
+                Db.saveBatch(tablesToSave);
+            }
 
+            // 4. 扫描字段并标记主键，统一收集后批量写入
+            List<MetaColumn> columnsToSave = new ArrayList<>();
+            for (MetaTable table : tablesToSave) {
+                List<MetaColumn> tableColumns = new ArrayList<>();
                 try (ResultSet rs = metaData.getColumns(catalog, schema, table.getTableName(), "%")) {
                     while (rs.next()) {
                         MetaColumn col = new MetaColumn();
@@ -129,31 +150,34 @@ public class MetadataService {
                         col.setDefaultValue(rs.getString("COLUMN_DEF"));
                         col.setOrdinalPosition(rs.getInt("ORDINAL_POSITION"));
                         col.setIsPrimaryKey(0);
-                        columnsToSave.add(col);
+                        tableColumns.add(col);
                     }
                 }
 
+                // 标记主键
                 try (ResultSet rs = metaData.getPrimaryKeys(catalog, schema, table.getTableName())) {
                     List<String> pkColumns = new ArrayList<>();
                     while (rs.next()) {
                         pkColumns.add(rs.getString("COLUMN_NAME"));
                     }
-                    for (MetaColumn col : columnsToSave) {
+                    for (MetaColumn col : tableColumns) {
                         if (pkColumns.contains(col.getColumnName())) {
                             col.setIsPrimaryKey(1);
                         }
                     }
                 }
 
-                for (MetaColumn col : columnsToSave) {
-                    if (col.getTableId().equals(table.getId())) {
-                        metaColumnMapper.insert(col);
-                    }
-                }
-                columnsToSave.clear();
+                columnsToSave.addAll(tableColumns);
             }
 
-            log.info("元数据同步完成，数据源: {}, 同步表数: {}", ds.getSourceName(), tablesToSave.size());
+            // 5. 批量保存字段
+            if (!columnsToSave.isEmpty()) {
+                Db.saveBatch(columnsToSave);
+            }
+
+            log.info("元数据同步完成，数据源: {}, 同步表数: {}, 字段数: {}",
+                    ds.getSourceName(), tablesToSave.size(), columnsToSave.size());
+            return CompletableFuture.completedFuture(null);
         } catch (SQLException e) {
             log.error("元数据同步失败: {}", e.getMessage());
             throw new BusinessException("元数据同步失败: " + e.getMessage());

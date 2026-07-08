@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -18,6 +19,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * 知识库向量化 Pipeline
@@ -62,18 +64,23 @@ public class KnowledgeIngestService {
     private static final int BATCH_SIZE = 100;
 
     /**
-     * 全量向量化三层知识库
+     * 全量向量化三层知识库（异步执行，走 ragExecutor 线程池）
+     * <p>
+     * 注意：内部 ingestBusiness/ingestSchema/ingestOperation 通过 this 调用，
+     * 不会触发 @Async 代理，因此它们作为当前异步任务的一部分同步执行，
+     * 整个 ingestAll 作为一个整体在 ragExecutor 线程上运行。
      *
-     * @return 各层处理条数统计
+     * @return 各层处理条数统计，通过 CompletableFuture 异步返回
      */
-    public Map<String, Integer> ingestAll() {
+    @Async("ragExecutor")
+    public CompletableFuture<Map<String, Integer>> ingestAll() {
         log.info("开始全量向量化知识库");
         Map<String, Integer> stats = new HashMap<>();
         stats.put(LAYER_BUSINESS, ingestBusiness());
         stats.put(LAYER_SCHEMA, ingestSchema());
         stats.put(LAYER_OPERATION, ingestOperation());
         log.info("全量向量化完成: {}", stats);
-        return stats;
+        return CompletableFuture.completedFuture(stats);
     }
 
     /**

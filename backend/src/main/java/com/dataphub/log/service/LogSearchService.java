@@ -4,6 +4,7 @@ import com.dataphub.common.PageResult;
 import com.dataphub.log.entity.LogRecord;
 
 import java.time.LocalDateTime;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * 日志检索服务（Phase 7.5）
@@ -37,10 +38,13 @@ public interface LogSearchService {
 
     /**
      * 从 PostgreSQL 全量重建 ES 索引
+     * <p>
+     * Phase 7.5 改造：方法在 logExecutor 线程池异步执行，避免长时间占用 Tomcat 主线程池。
+     * 调用方可通过返回的 CompletableFuture 选择 .join() 同步等待或异步回调。
      *
-     * @return 索引文档数
+     * @return 索引文档数（异步结果）
      */
-    long reindexAll();
+    CompletableFuture<Long> reindexAll();
 
     /**
      * ES 是否可用

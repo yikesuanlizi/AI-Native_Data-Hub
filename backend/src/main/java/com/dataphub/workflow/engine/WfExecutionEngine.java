@@ -69,13 +69,37 @@ public class WfExecutionEngine {
     }
 
     /**
-     * 执行工作流主入口。
+     * 执行工作流主入口（同步：创建实例 + 执行 + 回写状态）。
+     * <p>
+     * 保留给调度器等需要同步拿到结果的场景调用；手动触发请使用
+     * {@link #createRunningInstance} + {@link #executeExistingInstance} 配合异步线程池。
      *
      * @param definitionId 工作流定义 ID
      * @param triggerType  触发类型：MANUAL / SCHEDULE / API / RETRY
      * @return 新创建的工作流实例 ID
      */
     public Long executeWorkflow(Long definitionId, String triggerType) {
+        // 1. 同步创建 RUNNING 实例并落库，拿到可轮询的 instanceId
+        Long instanceId = createRunningInstance(definitionId, triggerType);
+        // 2. 同步执行已存在的实例（保持原同步行为不变，供调度器调用）
+        executeExistingInstance(instanceId);
+        return instanceId;
+    }
+
+    /**
+     * 同步创建 RUNNING 状态的工作流实例并落库。
+     * <p>
+     * 完成定义校验、DAG 解析、环检测、拓扑排序与实例创建，返回实例 ID。
+     * 校验失败抛出 {@link BusinessException}（让 HTTP 返回 400）。
+     * <p>
+     * 供异步触发场景使用：调用方先同步调用本方法拿到 instanceId（让 HTTP 立即响应），
+     * 再把实际执行 {@link #executeExistingInstance} 提交到异步线程池。
+     *
+     * @param definitionId 工作流定义 ID
+     * @param triggerType  触发类型：MANUAL / SCHEDULE / API / RETRY
+     * @return 新创建并已落库的 RUNNING 实例 ID
+     */
+    public Long createRunningInstance(Long definitionId, String triggerType) {
         // 1. 查定义并校验启用状态
         WfDefinition definition = wfDefinitionService.getDetailById(definitionId);
         if (definition.getStatus() == null || definition.getStatus() != 1) {
@@ -90,10 +114,10 @@ public class WfExecutionEngine {
             throw new BusinessException("工作流 DAG 存在环，无法调度");
         }
 
-        // 4. 拓扑排序得到执行顺序
-        List<DagNode> sortedNodes = graph.topologicalSort();
+        // 4. 拓扑排序得到执行顺序（顺带校验 DAG 合法性）
+        graph.topologicalSort();
 
-        // 5. 创建运行实例
+        // 5. 创建并落库 RUNNING 实例
         WfInstance instance = new WfInstance();
         instance.setWfId(definitionId);
         instance.setInstanceCode(UUID.randomUUID().toString());
@@ -102,25 +126,51 @@ public class WfExecutionEngine {
         instance.setStartTime(LocalDateTime.now());
         wfInstanceService.save(instance);
 
+        return instance.getId();
+    }
+
+    /**
+     * 执行已存在的 RUNNING 实例并回写最终状态。
+     * <p>
+     * 供异步触发场景使用：调用方需先通过 {@link #createRunningInstance} 创建并持久化 RUNNING 实例，
+     * 再把本方法提交到异步线程池。执行成功更新为 SUCCESS，异常则更新为 FAILED 并记录错误信息，
+     * 异常被内部捕获不向外抛（因为可能运行在异步线程中）。
+     *
+     * @param instanceId 已存在的 RUNNING 状态实例 ID
+     */
+    public void executeExistingInstance(Long instanceId) {
+        // 1. 查回实例
+        WfInstance instance = wfInstanceService.getById(instanceId);
+
+        // 2. 重新查定义并解析 DAG + 拓扑排序（与 createRunningInstance 一致的逻辑）
+        WfDefinition definition = wfDefinitionService.getDetailById(instance.getWfId());
+        DagGraph graph = DagGraph.fromDagJson(definition.getDagJson());
+        if (graph.detectCycle()) {
+            // 理论不会发生（createRunningInstance 已校验），此处防御性处理
+            instance.setStatus(STATUS_FAILED);
+            instance.setErrorMessage("工作流 DAG 存在环，无法调度");
+            instance.setEndTime(LocalDateTime.now());
+            wfInstanceService.updateById(instance);
+            return;
+        }
+        List<DagNode> sortedNodes = graph.topologicalSort();
+
+        // 3. 按拓扑顺序逐个执行节点并回写实例最终状态
         long startMs = System.currentTimeMillis();
         try {
-            // 6. 按拓扑顺序逐个执行节点
             for (DagNode node : sortedNodes) {
                 executeNode(node, instance);
             }
-            // 8. 全部成功
             instance.setStatus(STATUS_SUCCESS);
         } catch (Exception e) {
             log.error("工作流实例执行失败 instanceId={}: {}", instance.getId(), e.getMessage(), e);
             instance.setStatus(STATUS_FAILED);
             instance.setErrorMessage(e.getMessage());
         } finally {
-            // 9. 回写实例结束信息
             instance.setEndTime(LocalDateTime.now());
             instance.setCostMs(System.currentTimeMillis() - startMs);
             wfInstanceService.updateById(instance);
         }
-        return instance.getId();
     }
 
     /**
@@ -194,6 +244,8 @@ public class WfExecutionEngine {
         DataSource ds = datasourceService.getDetailById(datasourceId);
         try (Connection conn = DriverManager.getConnection(ds.getUrl(), ds.getUsername(), ds.getPlainPassword());
              Statement stmt = conn.createStatement()) {
+            // 设置查询超时 60 秒，防止慢查询无限阻塞异步执行线程
+            stmt.setQueryTimeout(60);
             boolean hasResultSet = stmt.execute(sql);
             if (hasResultSet) {
                 int rows = 0;

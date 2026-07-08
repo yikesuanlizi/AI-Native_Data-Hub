@@ -128,8 +128,9 @@ public class DatasourceConfigServiceImpl extends ServiceImpl<DatasourceConfigMap
     public void syncMeta(Long id) {
         DatasourceConfig config = getByIdWithPassword(id);
         String plainPwd = decryptPassword(config);
+        // 异步提交元数据同步任务（走 ragExecutor，扫描期间不再持有长事务/DB 连接）
         dataSourceSyncService.sync(config, plainPwd);
-        // 更新最后同步时间
+        // 更新最后同步时间（表示已提交同步任务，syncMeta 本身无 @Transactional，updateById 自动提交）
         DatasourceConfig update = new DatasourceConfig();
         update.setId(id);
         update.setLastSyncAt(LocalDateTime.now());

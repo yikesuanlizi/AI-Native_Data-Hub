@@ -16,6 +16,7 @@ import com.dataphub.log.vo.LogRecordExcel;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -69,13 +70,19 @@ public class LogRecordServiceImpl extends ServiceImpl<LogRecordMapper, LogRecord
         return logRecord;
     }
 
+    @Async("logExecutor")
     @Override
     public void saveLog(LogRecord logRecord) {
+        // Phase 7.4 改造：审计日志异步写入，避免阻塞写请求响应。
+        // logRecord 已在调用方（AuditLogInterceptor.saveAuditLog）中
+        // 完成 userId/tenantId/username 等从 ThreadLocal/Sa-Token 读取的字段填充，
+        // 此处仅做 PG 落库 + ES 索引，不再访问 ThreadLocal。
+        // 租户上下文通过 TenantContextTaskDecorator 自动传递到 logExecutor 线程。
         if (logRecord.getLogTime() == null) {
             logRecord.setLogTime(LocalDateTime.now());
         }
         baseMapper.insert(logRecord);
-        // Phase 7.5：异步索引到 ES（失败不影响主流程）
+        // Phase 7.5：索引到 ES（失败不影响主流程）
         if (logSearchService != null) {
             try {
                 logSearchService.indexLog(logRecord);

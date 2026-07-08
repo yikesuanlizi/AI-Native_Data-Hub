@@ -45,9 +45,12 @@ public interface QualityTaskService extends IService<QualityTask> {
     void delete(Long id);
 
     /**
-     * 触发任务执行，实际执行关联规则 SQL 并记录执行日志
+     * 触发任务执行：同步创建 RUNNING 汇总日志并落库后立即返回汇总日志 ID，实际规则执行异步进行。
+     *
+     * @param id 任务 ID
+     * @return 新创建的 RUNNING 汇总日志 ID，供前端轮询执行进度
      */
-    void execute(Long id);
+    Long execute(Long id);
 
     /**
      * 查询任务关联的执行日志

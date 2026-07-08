@@ -5,7 +5,6 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableAsync;
-import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 import java.util.concurrent.Executor;
@@ -30,9 +29,11 @@ import java.util.concurrent.ThreadPoolExecutor;
 @Slf4j
 @Configuration
 @EnableAsync
-@EnableScheduling
+@lombok.RequiredArgsConstructor
 @ConfigurationProperties(prefix = "datahub.executors")
 public class AsyncExecutorConfig {
+
+    private final TenantContextTaskDecorator taskDecorator;
 
     /** AI 调用线程池配置 */
     private PoolConfig ai = new PoolConfig(2, 8, 100, "ai-");
@@ -103,6 +104,8 @@ public class AsyncExecutorConfig {
         // 优雅停机
         executor.setWaitForTasksToCompleteOnShutdown(true);
         executor.setAwaitTerminationSeconds(30);
+        // 传递租户/用户上下文到异步线程
+        executor.setTaskDecorator(taskDecorator);
         executor.initialize();
         log.info("线程池 {} 初始化完成: core={}, max={}, queue={}, prefix={}",
                 name, cfg.getCore(), cfg.getMax(), cfg.getQueue(), cfg.getPrefix());

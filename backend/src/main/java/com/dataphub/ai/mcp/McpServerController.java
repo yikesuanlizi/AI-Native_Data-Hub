@@ -9,6 +9,8 @@ import org.springframework.web.bind.annotation.*;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 /**
  * MCP Server HTTP 端点
@@ -116,7 +118,13 @@ public class McpServerController {
         if (mcpClient == null) {
             return R.ok(List.of());
         }
-        return R.ok(mcpClient.listRemoteTools());
+        try {
+            // McpClient.listRemoteTools() 为异步方法，这里同步等待结果（超时 60s，与底层 HTTP 读超时一致）
+            return R.ok(mcpClient.listRemoteTools().get(60, TimeUnit.SECONDS));
+        } catch (Exception e) {
+            log.error("拉取外部 MCP 工具列表超时或失败", e);
+            return R.fail("拉取外部工具列表失败: " + e.getMessage());
+        }
     }
 
     /**
@@ -134,13 +142,19 @@ public class McpServerController {
         if (toolName == null || toolName.isEmpty()) {
             return R.fail("toolName 不能为空");
         }
-        McpToolResult result;
+        // McpClient 远程调用为异步方法，返回 CompletableFuture，这里同步等待结果（超时 60s）
+        CompletableFuture<McpToolResult> future;
         if (serverId == null || serverId.isEmpty()) {
-            result = mcpClient.callRemoteToolByName(toolName, arguments);
+            future = mcpClient.callRemoteToolByName(toolName, arguments);
         } else {
-            result = mcpClient.callRemoteTool(serverId, toolName, arguments);
+            future = mcpClient.callRemoteTool(serverId, toolName, arguments);
         }
-        return R.ok(result);
+        try {
+            return R.ok(future.get(60, TimeUnit.SECONDS));
+        } catch (Exception e) {
+            log.error("调用外部 MCP 工具超时或失败: server={} tool={}", serverId, toolName, e);
+            return R.fail("远程调用失败: " + e.getMessage());
+        }
     }
 
     /**
@@ -153,7 +167,16 @@ public class McpServerController {
         status.put("clientEnabled", mcpClient != null);
         status.put("localToolCount", mcpServer == null ? 0 : mcpServer.listTools().size());
         status.put("remoteServerCount", mcpClient == null ? 0 : mcpClient.listServers().size());
-        status.put("remoteToolCount", mcpClient == null ? 0 : mcpClient.listRemoteTools().size());
+        // listRemoteTools() 为异步方法，同步等待结果以统计工具数量
+        int remoteToolCount = 0;
+        if (mcpClient != null) {
+            try {
+                remoteToolCount = mcpClient.listRemoteTools().get(60, TimeUnit.SECONDS).size();
+            } catch (Exception e) {
+                log.warn("统计外部 MCP 工具数量失败: {}", e.getMessage());
+            }
+        }
+        status.put("remoteToolCount", remoteToolCount);
         return R.ok(status);
     }
 

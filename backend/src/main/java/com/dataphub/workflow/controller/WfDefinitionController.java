@@ -65,9 +65,9 @@ public class WfDefinitionController {
     }
 
     @PostMapping("/{id}/run")
-    public R<Void> run(@PathVariable Long id) {
-        wfDefinitionService.execute(id);
-        return R.ok();
+    public R<Long> run(@PathVariable Long id) {
+        // 返回新创建的 RUNNING 实例 ID，前端可据此轮询实例进度
+        return R.ok(wfDefinitionService.execute(id));
     }
 
 }

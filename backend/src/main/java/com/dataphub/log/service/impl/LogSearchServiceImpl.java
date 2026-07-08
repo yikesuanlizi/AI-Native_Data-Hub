@@ -16,12 +16,14 @@ import com.dataphub.log.service.LogSearchService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * 日志检索服务实现（Phase 7.5）
@@ -79,11 +81,16 @@ public class LogSearchServiceImpl implements LogSearchService {
         }
     }
 
+    @Async("logExecutor")
     @Override
-    public long reindexAll() {
+    public CompletableFuture<Long> reindexAll() {
+        // Phase 7.5 改造：全量重建索引改为异步执行，避免长时间占用 Tomcat 主线程池。
+        // 重活儿在 logExecutor 线程池执行，与其他日志写入共享线程池。
+        // 方法体内同步执行游标分页 + bulk 写入，最终以 CompletableFuture 返回处理条数；
+        // Spring 会将该 CompletableFuture 的完成状态传递给调用方拿到的代理 Future。
         if (!isEsAvailable()) {
             log.warn("ES 不可用，无法重建索引");
-            return 0L;
+            return CompletableFuture.completedFuture(0L);
         }
         long total = 0L;
         int batchSize = Math.max(50, properties.getReindexBatchSize());
@@ -112,7 +119,7 @@ public class LogSearchServiceImpl implements LogSearchService {
             log.error("ES 重建索引异常，已索引 {} 条", total, e);
             throw new BusinessException(ResultCode.FAIL.getCode(), "ES 重建索引失败: " + e.getMessage());
         }
-        return total;
+        return CompletableFuture.completedFuture(total);
     }
 
     @Override

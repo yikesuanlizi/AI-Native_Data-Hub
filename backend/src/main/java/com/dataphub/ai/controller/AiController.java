@@ -16,6 +16,7 @@ import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
@@ -23,11 +24,17 @@ import reactor.core.publisher.Flux;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
 
 @Slf4j
 @RestController
 @RequestMapping("/api/ai")
 public class AiController {
+
+    /** LLM 调用超时阈值（秒），与 AiRouter 保持一致 */
+    private static final long LLM_TIMEOUT_SECONDS = 60;
 
     private final AiRouter aiRouter;
     private final DashboardGenService dashboardGenService;
@@ -37,6 +44,11 @@ public class AiController {
 
     @Autowired(required = false)
     private ReActAgent dataHubAgent;
+
+    /** AI 线程池：已挂载 TenantContextTaskDecorator，传递租户上下文 */
+    @Autowired
+    @Qualifier("aiExecutor")
+    private Executor aiExecutor;
 
     public AiController(AiRouter aiRouter, DashboardGenService dashboardGenService) {
         this.aiRouter = aiRouter;
@@ -121,12 +133,23 @@ public class AiController {
         }
         String message = (String) body.get("message");
 
-        Msg result = dataHubAgent.call(Msg.builder()
-                .role(MsgRole.USER)
-                .textContent(message)
-                .build()).block();
+        // 用 CompletableFuture + orTimeout 包装，避免大模型调用无限阻塞；
+        // 提交到 aiExecutor 线程池（已挂载 TenantContextTaskDecorator，传递租户上下文）
+        Msg result = CompletableFuture.supplyAsync(() -> dataHubAgent.call(Msg.builder()
+                        .role(MsgRole.USER)
+                        .textContent(message)
+                        .build()).block(), aiExecutor)
+                .orTimeout(LLM_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .exceptionally(ex -> {
+                    log.error("AI chat 调用超时或异常: {}", ex.getMessage(), ex);
+                    return null;
+                }).join();
 
-        return R.ok(result != null ? result.getTextContent() : "无响应");
+        // exceptionally 返回 null（超时/异常）时，给用户友好提示而非 NPE
+        if (result == null) {
+            return R.ok("AI 响应超时，请稍后重试");
+        }
+        return R.ok(result.getTextContent() != null ? result.getTextContent() : "无响应");
     }
 
     @PostMapping(value = "/chat/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)

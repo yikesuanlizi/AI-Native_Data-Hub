@@ -77,8 +77,9 @@ public class AuditLogInterceptor implements HandlerInterceptor {
         Long startTime = (Long) request.getAttribute(START_TIME_ATTR);
         long costMs = startTime != null ? System.currentTimeMillis() - startTime : 0;
 
-        // 同步写入日志（PG 写入一条记录 < 50ms，可接受）
-        // 生产环境可改为异步队列 + 批量写入
+        // 审计日志写入：主线程仅构建 LogRecord 对象（含从 ThreadLocal/Sa-Token 读取的字段），
+        // 实际 PG 落库 + ES 索引由 LogRecordService.saveLog 在 logExecutor 线程池异步执行，
+        // 不再阻塞写请求响应。
         saveAuditLog(request, response, costMs, ex);
     }
 

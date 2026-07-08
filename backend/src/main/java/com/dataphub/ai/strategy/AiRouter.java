@@ -14,12 +14,17 @@ import org.springframework.stereotype.Component;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class AiRouter {
+
+    private static final long LLM_TIMEOUT_SECONDS = 60;
 
     private final CacheStrategy cacheStrategy;
     private final RuleStrategy ruleStrategy;
@@ -161,9 +166,23 @@ public class AiRouter {
             if (modelConfig == null) {
                 return null;
             }
-            return skill.execute(input, modelConfig);
+            CompletableFuture<SkillOutput> future = CompletableFuture.supplyAsync(() ->
+                    skill.execute(input, modelConfig)
+            );
+            return future.orTimeout(LLM_TIMEOUT_SECONDS, TimeUnit.SECONDS).exceptionally(ex -> {
+                if (ex.getCause() instanceof TimeoutException) {
+                    log.error("LLM调用超时: skillName={}", skillName);
+                } else {
+                    log.error("LLM调用超时或异常: skillName={}", skillName, ex);
+                }
+                return SkillOutput.builder()
+                        .success(false)
+                        .content("LLM 调用超时或异常: " + ex.getMessage())
+                        .fallback(true)
+                        .build();
+            }).join();
         } catch (Exception e) {
-            log.error("Skill执行失败: {}", e.getMessage(), e);
+            log.error("trySkill异常: skillName={}", skillName, e);
             return null;
         }
     }
@@ -184,7 +203,22 @@ public class AiRouter {
                 return null;
             }
             log.debug("尝试小模型执行 Skill: {}, 模型: {}", skillName, smallModel.getModelName());
-            return skill.execute(input, smallModel);
+            // 复用 trySkill 的超时保护模式：supplyAsync + orTimeout(60s) + exceptionally
+            CompletableFuture<SkillOutput> future = CompletableFuture.supplyAsync(() ->
+                    skill.execute(input, smallModel)
+            );
+            return future.orTimeout(LLM_TIMEOUT_SECONDS, TimeUnit.SECONDS).exceptionally(ex -> {
+                if (ex.getCause() instanceof TimeoutException) {
+                    log.error("小模型调用超时: skillName={}", skillName);
+                } else {
+                    log.error("小模型调用超时或异常: skillName={}", skillName, ex);
+                }
+                return SkillOutput.builder()
+                        .success(false)
+                        .content("小模型调用超时或异常: " + ex.getMessage())
+                        .fallback(true)
+                        .build();
+            }).join();
         } catch (Exception e) {
             log.warn("小模型执行失败，将降级到大模型: {}", e.getMessage());
             return null;

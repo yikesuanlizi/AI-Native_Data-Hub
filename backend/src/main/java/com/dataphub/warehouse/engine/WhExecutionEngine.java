@@ -58,15 +58,15 @@ public class WhExecutionEngine {
     private final WhTableMapper whTableMapper;
 
     /**
-     * 执行数仓模型 DDL。
+     * 同步创建一条 RUNNING 状态的 DDL 历史记录并持久化。
      * <p>
-     * 流程：校验模型与 build_sql → 创建 RUNNING 历史 → JDBC 逐条执行 build_sql（分号分隔）→
-     * 成功更新 SUCCESS / 失败更新 FAILED 并抛业务异常。
+     * 供异步触发场景使用：调用方先同步调用本方法拿到历史记录（让 HTTP 立即响应），
+     * 再把 {@link #executeDdlAndUpdateHistory} 提交到异步线程池执行。
      *
      * @param modelId 数仓模型 ID
-     * @return DDL 执行历史记录
+     * @return 已持久化的 RUNNING 状态 DDL 历史记录（含 historyId）
      */
-    public WhDdlHistory executeDdl(Long modelId) {
+    public WhDdlHistory createRunningHistory(Long modelId) {
         // 1. 查模型 → 校验存在
         WhModel model = whModelMapper.selectById(modelId);
         if (model == null) {
@@ -81,10 +81,6 @@ public class WhExecutionEngine {
         if (datasourceId == null) {
             throw new BusinessException(ResultCode.PARAM_ERROR.getCode(), "模型未关联数据源，无法执行");
         }
-
-        // 4. 获取数据源连接（model.datasourceId → DatasourceService.getDetailById）
-        DataSource ds = datasourceService.getDetailById(datasourceId);
-
         // 3. 创建 DDL 历史记录（初始 status=RUNNING，execute_time=now）
         WhDdlHistory history = new WhDdlHistory();
         history.setModelId(modelId);
@@ -93,32 +89,50 @@ public class WhExecutionEngine {
         history.setExecuteStatus(STATUS_RUNNING);
         history.setExecuteTime(LocalDateTime.now());
         whDdlHistoryService.saveHistory(history);
+        return history;
+    }
 
-        // 5. 用 JDBC Statement 逐条执行 build_sql（支持分号分隔多条）
-        String[] statements = splitSqlStatements(buildSql);
-        try (Connection conn = openConnection(ds);
-             Statement stmt = conn.createStatement()) {
-            stmt.setQueryTimeout(DDL_QUERY_TIMEOUT);
-            for (String sql : statements) {
-                log.info("数仓模型 DDL 执行，modelId={}, table={}, sql={}",
-                        modelId, model.getTargetTable(), sql);
-                stmt.execute(sql);
+    /**
+     * 异步执行 DDL 并回写历史记录最终状态。
+     * <p>
+     * 供异步触发场景使用：调用方需先通过 {@link #createRunningHistory} 创建并持久化 RUNNING 历史记录，
+     * 再把本方法提交到异步线程池。执行成功更新为 SUCCESS，抛异常则更新为 FAILED 并记录错误信息。
+     * 本方法内部捕获所有异常（异步线程抛出的异常无法回传 HTTP，统一落库为 FAILED）。
+     *
+     * @param history 已存在的 RUNNING 状态历史记录（将被更新为最终状态）
+     */
+    public void executeDdlAndUpdateHistory(WhDdlHistory history) {
+        Long modelId = history.getModelId();
+        String buildSql = history.getDdlSql();
+        try {
+            // 1. 通过 modelId 反查模型获取 datasourceId，再解析数据源连接
+            WhModel model = whModelMapper.selectById(modelId);
+            if (model == null) {
+                throw new BusinessException(ResultCode.NOT_FOUND.getCode(), "数仓模型不存在");
             }
-            // 6. 全部成功 → 更新 DDL 历史 status=SUCCESS
+            DataSource ds = datasourceService.getDetailById(model.getDatasourceId());
+            // 2. 用 JDBC Statement 逐条执行 build_sql（支持分号分隔多条）
+            String[] statements = splitSqlStatements(buildSql);
+            try (Connection conn = openConnection(ds);
+                 Statement stmt = conn.createStatement()) {
+                stmt.setQueryTimeout(DDL_QUERY_TIMEOUT);
+                for (String sql : statements) {
+                    log.info("数仓模型 DDL 执行，modelId={}, table={}, sql={}",
+                            modelId, history.getTableName(), sql);
+                    stmt.execute(sql);
+                }
+            }
+            // 3. 全部成功 → 更新 DDL 历史 status=SUCCESS
             history.setExecuteStatus(STATUS_SUCCESS);
             whDdlHistoryService.updateById(history);
-            log.info("数仓模型 DDL 执行成功，modelId={}, table={}", modelId, model.getTargetTable());
-        } catch (SQLException e) {
-            // 7. 失败 → 更新 DDL 历史 status=FAILED + error_message
+            log.info("数仓模型 DDL 执行成功，modelId={}, table={}", modelId, history.getTableName());
+        } catch (Exception e) {
+            // 4. 失败 → 更新 DDL 历史 status=FAILED + error_message（异步线程异常不回传 HTTP，统一落库）
             log.error("数仓模型 DDL 执行失败，modelId={}, sql={}", modelId, buildSql, e);
             history.setExecuteStatus(STATUS_FAILED);
             history.setErrorMessage(e.getMessage());
             whDdlHistoryService.updateById(history);
-            throw new BusinessException(ResultCode.SQL_EXECUTE_FAIL.getCode(),
-                    "DDL 执行失败: " + e.getMessage());
         }
-        // 8. 返回 DDL 历史记录
-        return history;
     }
 
     /**

@@ -2,6 +2,7 @@ package com.dataphub.ai.monitor;
 
 import com.dataphub.common.TenantContext;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -30,6 +31,7 @@ public class AiCallRecordService {
     /**
      * 记录一次 AI 调用
      */
+    @Async("logExecutor")
     public void recordCall(String skillName, String model, boolean success,
                            int inputTokens, int outputTokens, long latencyMs,
                            String errorMessage, String request, String response) {

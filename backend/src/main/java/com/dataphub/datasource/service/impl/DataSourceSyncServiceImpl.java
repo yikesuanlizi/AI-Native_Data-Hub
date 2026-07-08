@@ -13,12 +13,13 @@ import com.dataphub.metadata.service.MetaFieldService;
 import com.dataphub.metadata.service.MetaTableService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.*;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * 数据源元数据同步实现
@@ -28,6 +29,11 @@ import java.util.List;
  * 2. 使用 DatabaseMetaData 抓取 catalog/schema → 写 meta_database
  * 3. 抓取表 → 写 meta_table
  * 4. 抓取字段 → 写 meta_field
+ * <p>
+ * 事务策略（Task 9）：
+ * 原实现整段 sync 标注 @Transactional，扫描期间长期持有 DB 连接与事务，大库下易阻塞。
+ * 现去掉 @Transactional，整个方法改为 @Async("ragExecutor") 异步执行；
+ * 删除旧元数据与扫描写入均在异步线程内分批自动提交，扫描期间不再持有长事务。
  *
  * @author DataHub
  */
@@ -42,14 +48,14 @@ public class DataSourceSyncServiceImpl implements DataSourceSyncService {
     private final MetaFieldService metaFieldService;
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
-    public void sync(DatasourceConfig config, String decryptedPassword) {
+    @Async("ragExecutor")
+    public CompletableFuture<Void> sync(DatasourceConfig config, String decryptedPassword) {
         if (config == null || config.getId() == null) {
             throw new BusinessException("数据源配置为空");
         }
         log.info("开始同步数据源元数据: datasourceId={}, name={}", config.getId(), config.getDatasourceName());
 
-        // 清理旧元数据
+        // 清理旧元数据（无长事务，删除即提交）
         cleanOldMeta(config.getId());
 
         try (Connection conn = dbConnectionTester.getConnection(config, decryptedPassword)) {
@@ -116,6 +122,7 @@ public class DataSourceSyncServiceImpl implements DataSourceSyncService {
             }
             log.info("数据源元数据同步完成: datasourceId={}, tables={}, fields={}",
                     config.getId(), tables.size(), fields.size());
+            return CompletableFuture.completedFuture(null);
         } catch (SQLException e) {
             log.error("同步数据源元数据失败: datasourceId={}", config.getId(), e);
             throw new BusinessException("同步数据源元数据失败: " + e.getMessage(), e);

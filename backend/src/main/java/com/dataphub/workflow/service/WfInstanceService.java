@@ -36,9 +36,14 @@ public interface WfInstanceService extends IService<WfInstance> {
     void cancel(Long id);
 
     /**
-     * 重试实例（仅修改状态为 PENDING，不实际执行）
+     * 重试实例：基于原实例对应的工作流定义重新创建 RUNNING 实例并异步执行。
+     * <p>
+     * 同步创建 RUNNING 实例并落库后立即返回新实例 ID，实际节点执行异步进行。
+     *
+     * @param id 原实例 ID
+     * @return 新创建的 RUNNING 实例 ID，供前端轮询进度
      */
-    void retry(Long id);
+    Long retry(Long id);
 
     /**
      * 查询实例下的节点执行日志

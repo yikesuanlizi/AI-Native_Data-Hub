@@ -56,9 +56,9 @@ public class WhModelController {
     }
 
     @PostMapping("/execute/{id}")
-    public R<Void> execute(@PathVariable Long id) {
-        whModelService.executeDdl(id);
-        return R.ok();
+    public R<Long> execute(@PathVariable Long id) {
+        // 立即返回 RUNNING 状态 DDL 历史记录 ID，实际 DDL 执行在 aiExecutor 线程池异步进行
+        return R.ok(whModelService.executeDdl(id));
     }
 
     @GetMapping("/layer/{layerType}")

@@ -14,10 +14,14 @@ import com.dataphub.scheduler.service.SchedulerJobService;
 import com.dataphub.scheduler.service.SchedulerLogService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 
 /**
  * 调度任务服务实现
@@ -25,7 +29,7 @@ import java.time.LocalDateTime;
  * Phase 4.5 接入 Quartz CronExpression：
  * <ul>
  *   <li>{@link #getNextFireTime(Long)} 使用 {@link org.quartz.CronExpression} 计算下次执行时间</li>
- *   <li>{@link #trigger(Long)} 实际调用 {@link SchedulerExecutionEngine#executeJob} 执行任务并回写日志</li>
+ *   <li>{@link #trigger(Long)} 同步创建 RUNNING 日志后，把执行提交到 aiExecutor 异步运行并回写最终日志状态</li>
  *   <li>{@link #create(SchedulerJob)} / {@link #update(SchedulerJob)} 创建/修改时校验 Cron 并持久化 nextFireTime</li>
  * </ul>
  *
@@ -38,6 +42,14 @@ public class SchedulerJobServiceImpl extends ServiceImpl<SchedulerJobMapper, Sch
 
     private final SchedulerLogService schedulerLogService;
     private final SchedulerExecutionEngine schedulerExecutionEngine;
+
+    /**
+     * AI 调用线程池：用于异步执行手动触发的调度任务（fire-and-forget）
+     * 线程池已挂载 TenantContextTaskDecorator，会自动把租户上下文传递到异步线程
+     */
+    @Autowired
+    @Qualifier("aiExecutor")
+    private Executor aiExecutor;
 
     @Override
     public PageResult<SchedulerJob> list(int pageNum, int pageSize, String keyword, String jobType, String jobGroup, Integer status) {
@@ -148,8 +160,12 @@ public class SchedulerJobServiceImpl extends ServiceImpl<SchedulerJobMapper, Sch
         if (job == null) {
             throw new BusinessException(ResultCode.NOT_FOUND.getCode(), "调度任务不存在");
         }
-        // 实际执行任务并回写日志（trigger_type=MANUAL）
-        return schedulerExecutionEngine.executeJob(job, SchedulerExecutionEngine.TRIGGER_MANUAL);
+        // 1. 同步创建一条 RUNNING 状态的日志并持久化，让 HTTP 请求立即响应（不等待执行完成）
+        SchedulerLog logEntry = schedulerExecutionEngine.createRunningLog(job, SchedulerExecutionEngine.TRIGGER_MANUAL);
+        // 2. 实际执行任务提交到 aiExecutor 线程池异步运行，完成后回写日志最终状态（SUCCESS/FAILED）
+        //    使用 CompletableFuture.runAsync 而非 @Async，避免代理自调用问题，且 TenantContextTaskDecorator 仍生效
+        CompletableFuture.runAsync(() -> schedulerExecutionEngine.executeAndUpdateLog(job, logEntry), aiExecutor);
+        return logEntry;
     }
 
     @Override

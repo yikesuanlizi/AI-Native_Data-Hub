@@ -56,9 +56,9 @@ public class QualityTaskController {
     }
 
     @PostMapping("/execute/{id}")
-    public R<Void> execute(@PathVariable Long id) {
-        qualityTaskService.execute(id);
-        return R.ok();
+    public R<Long> execute(@PathVariable Long id) {
+        // 返回新创建的 RUNNING 汇总日志 ID，前端可据此轮询任务执行进度
+        return R.ok(qualityTaskService.execute(id));
     }
 
     @GetMapping("/{taskId}/logs")

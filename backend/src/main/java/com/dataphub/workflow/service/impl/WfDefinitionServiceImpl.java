@@ -13,9 +13,13 @@ import com.dataphub.workflow.service.WfDefinitionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
+
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 
 /**
  * 工作流定义服务实现
@@ -31,6 +35,11 @@ public class WfDefinitionServiceImpl extends ServiceImpl<WfDefinitionMapper, WfD
     @Autowired
     @Lazy
     private WfExecutionEngine wfExecutionEngine;
+
+    /** AI 线程池：工作流异步执行专用，已挂载 TenantContextTaskDecorator 传递租户上下文 */
+    @Autowired
+    @Qualifier("aiExecutor")
+    private Executor aiExecutor;
 
     @Override
     public PageResult<WfDefinition> list(int pageNum, int pageSize, String keyword, String category, Integer status) {
@@ -126,8 +135,13 @@ public class WfDefinitionServiceImpl extends ServiceImpl<WfDefinitionMapper, WfD
     }
 
     @Override
-    public void execute(Long id) {
-        wfExecutionEngine.executeWorkflow(id, "MANUAL");
+    public Long execute(Long id) {
+        // 先同步创建 RUNNING 实例并落库，拿到可轮询的 instanceId 立即返回给前端；
+        // 再把实际节点执行提交到 aiExecutor 异步线程池，避免阻塞 Tomcat 主线程。
+        // 租户上下文由 TenantContextTaskDecorator 自动传递到异步线程。
+        Long instanceId = wfExecutionEngine.createRunningInstance(id, "MANUAL");
+        CompletableFuture.runAsync(() -> wfExecutionEngine.executeExistingInstance(instanceId), aiExecutor);
+        return instanceId;
     }
 
 }

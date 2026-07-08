@@ -1,5 +1,6 @@
 package com.dataphub.log.controller;
 
+import com.dataphub.common.BusinessException;
 import com.dataphub.common.PageResult;
 import com.dataphub.common.R;
 import com.dataphub.log.entity.LogRecord;
@@ -11,6 +12,7 @@ import org.springframework.web.bind.annotation.*;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.CompletionException;
 
 /**
  * 日志检索控制器（Phase 7.5）
@@ -46,10 +48,23 @@ public class LogSearchController {
 
     /**
      * 从 PostgreSQL 重建 ES 索引
+     * <p>
+     * Phase 7.5 改造：reindexAll 在 logExecutor 线程池异步执行，
+     * 此处用 .join() 阻塞当前 HTTP 请求线程等待结果返回处理条数。
+     * 重活儿在 logExecutor 执行，避免占用 Tomcat 主线程池；解包
+     * CompletionException 以让原 BusinessException 走全局异常处理器。
      */
     @PostMapping("/reindex")
     public R<Long> reindex() {
-        return R.ok(logSearchService.reindexAll());
+        try {
+            return R.ok(logSearchService.reindexAll().join());
+        } catch (CompletionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof BusinessException be) {
+                throw be;
+            }
+            throw e;
+        }
     }
 
     /**

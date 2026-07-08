@@ -15,10 +15,13 @@ import com.dataphub.workflow.service.WfNodeLogService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 
 /**
  * 工作流实例服务实现
@@ -36,6 +39,11 @@ public class WfInstanceServiceImpl extends ServiceImpl<WfInstanceMapper, WfInsta
     @Autowired
     @Lazy
     private WfExecutionEngine wfExecutionEngine;
+
+    /** AI 线程池：工作流异步执行专用，已挂载 TenantContextTaskDecorator 传递租户上下文 */
+    @Autowired
+    @Qualifier("aiExecutor")
+    private Executor aiExecutor;
 
     @Override
     public PageResult<WfInstance> list(int pageNum, int pageSize, Long wfId, String status, String triggerType) {
@@ -77,13 +85,19 @@ public class WfInstanceServiceImpl extends ServiceImpl<WfInstanceMapper, WfInsta
     }
 
     @Override
-    public void retry(Long id) {
+    public Long retry(Long id) {
         WfInstance existing = baseMapper.selectById(id);
         if (existing == null) {
             throw new BusinessException(ResultCode.NOT_FOUND.getCode(), "工作流实例不存在");
         }
-        // 基于原实例对应的工作流定义重新执行（触发类型 RETRY），由引擎创建新实例并调度
-        wfExecutionEngine.executeWorkflow(existing.getWfId(), "RETRY");
+        // 基于原实例对应的工作流定义重新执行（触发类型 RETRY）
+        Long wfId = existing.getWfId();
+        // 先同步创建 RUNNING 实例并落库，拿到可轮询的新 instanceId 立即返回给前端；
+        // 再把实际节点执行提交到 aiExecutor 异步线程池，避免阻塞 Tomcat 主线程。
+        // 租户上下文由 TenantContextTaskDecorator 自动传递到异步线程。
+        Long instanceId = wfExecutionEngine.createRunningInstance(wfId, "RETRY");
+        CompletableFuture.runAsync(() -> wfExecutionEngine.executeExistingInstance(instanceId), aiExecutor);
+        return instanceId;
     }
 
     @Override

@@ -105,9 +105,12 @@ public class SchedulerExecutionEngine {
     }
 
     /**
-     * 执行调度任务主入口
+     * 执行调度任务主入口（同步：创建日志 + 执行 + 更新日志）
      * <p>
      * 流程：创建 RUNNING 日志 → 按 jobType 分发执行 → 根据结果更新日志为 SUCCESS/FAILED
+     * <p>
+     * 说明：定时调度等需要同步拿到最终结果的场景使用本方法；
+     * 手动触发如需非阻塞，请使用 {@link #createRunningLog} + {@link #executeAndUpdateLog} 配合异步线程池。
      *
      * @param job         调度任务
      * @param triggerType 触发类型：MANUAL / SCHEDULE
@@ -115,29 +118,57 @@ public class SchedulerExecutionEngine {
      */
     public SchedulerLog executeJob(SchedulerJob job, String triggerType) {
         // 1. 创建 RUNNING 日志
+        SchedulerLog logEntry = createRunningLog(job, triggerType);
+        // 2. 执行任务并回写日志最终状态
+        return executeAndUpdateLog(job, logEntry);
+    }
+
+    /**
+     * 创建一条 RUNNING 状态的调度日志并持久化
+     * <p>
+     * 供异步触发场景使用：调用方先同步调用本方法拿到日志记录（让 HTTP 立即响应），
+     * 再把实际执行提交到异步线程池。
+     *
+     * @param job         调度任务
+     * @param triggerType 触发类型：MANUAL / SCHEDULE
+     * @return 已持久化的 RUNNING 状态日志
+     */
+    public SchedulerLog createRunningLog(SchedulerJob job, String triggerType) {
         SchedulerLog logEntry = new SchedulerLog();
         logEntry.setJobId(job.getId());
         logEntry.setJobName(job.getJobName());
         logEntry.setTriggerType(triggerType);
         logEntry.setStatus(STATUS_RUNNING);
         logEntry.setRetryCount(0);
-        LocalDateTime startTime = LocalDateTime.now();
-        logEntry.setStartTime(startTime);
+        logEntry.setStartTime(LocalDateTime.now());
         schedulerLogService.saveLog(logEntry);
+        return logEntry;
+    }
 
+    /**
+     * 执行任务并根据结果更新现有日志（不创建日志）
+     * <p>
+     * 供异步触发场景使用：调用方需先通过 {@link #createRunningLog} 创建并持久化 RUNNING 日志，
+     * 再把本方法提交到异步线程池。执行成功更新为 SUCCESS，抛异常则更新为 FAILED 并记录错误信息。
+     *
+     * @param job      调度任务
+     * @param logEntry 已存在的 RUNNING 状态日志（将被更新为最终状态）
+     * @return 调度日志（含执行结果）
+     */
+    public SchedulerLog executeAndUpdateLog(SchedulerJob job, SchedulerLog logEntry) {
         long startMs = System.currentTimeMillis();
         try {
-            // 2. 分发到对应执行引擎
+            // 1. 分发到对应执行引擎
             String output = dispatch(job);
 
-            // 3. 标记成功
+            // 2. 标记成功
             logEntry.setStatus(STATUS_SUCCESS);
             logEntry.setOutputData(output);
             logEntry.setEndTime(LocalDateTime.now());
             logEntry.setCostMs(System.currentTimeMillis() - startMs);
             schedulerLogService.updateById(logEntry);
 
-            // 4. 更新任务的上次/下次执行时间
+            // 3. 更新任务的上次/下次执行时间
             updateJobFireTimes(job);
 
             log.info("调度任务执行成功: jobId={}, jobName={}, costMs={}",
@@ -151,7 +182,6 @@ public class SchedulerExecutionEngine {
             logEntry.setCostMs(System.currentTimeMillis() - startMs);
             schedulerLogService.updateById(logEntry);
         }
-
         return logEntry;
     }
 

@@ -63,71 +63,182 @@ public class QualityExecutionEngine {
     private final DatasourceService datasourceService;
 
     /**
-     * 执行质量检查任务主入口
+     * 执行质量检查任务主入口（同步：创建汇总日志 + 执行规则 + 更新汇总状态）。
      * <p>
-     * 流程：查任务 → 校验存在 → 更新最近执行时间 → 解析 rule_ids → 逐条执行规则
+     * 保留给调度器等需要同步拿到结果的场景调用；手动触发请使用
+     * {@link #createRunningSummaryLog} + {@link #executeTaskAndUpdateSummary} 配合异步线程池。
      *
      * @param taskId 任务 ID
      * @return 所有规则的任务日志列表
      */
     public List<QualityTaskLog> executeTask(Long taskId) {
-        // 1. 查任务并校验存在
-        QualityTask task = qualityTaskService.getById(taskId);
+        // 同步行为不变：先创建汇总 RUNNING 日志，再同步执行规则并更新汇总状态
+        Long summaryLogId = createRunningSummaryLog(taskId);
+        return executeTaskAndUpdateSummary(taskId, summaryLogId);
+    }
 
-        // 2. 更新最近执行时间
+    /**
+     * 同步创建一条任务级 RUNNING 汇总日志并落库，同时更新任务最近执行时间。
+     * <p>
+     * 校验任务存在（不存在抛 {@link BusinessException}，让 HTTP 返回 400）。
+     * <p>
+     * 供异步触发场景使用：调用方先同步调用本方法拿到 summaryLogId（让 HTTP 立即响应），
+     * 再把实际执行 {@link #executeTaskAndUpdateSummary} 提交到异步线程池。
+     *
+     * @param taskId 任务 ID
+     * @return 新创建并已落库的 RUNNING 汇总日志 ID
+     */
+    public Long createRunningSummaryLog(Long taskId) {
+        // 1. 校验任务存在（不存在抛 BusinessException）
+        qualityTaskService.getById(taskId);
+
+        // 2. 同步更新最近执行时间（原 executeTask 中的更新逻辑移至此处同步执行）
         QualityTask update = new QualityTask();
         update.setId(taskId);
         update.setLastExecuteTime(LocalDateTime.now());
         qualityTaskService.update(update);
 
+        // 3. 创建任务级汇总日志（ruleId=null 表示汇总记录）
+        QualityTaskLog summaryLog = new QualityTaskLog();
+        summaryLog.setTaskId(taskId);
+        summaryLog.setRuleId(null);
+        summaryLog.setRuleName("任务执行汇总");
+        summaryLog.setCheckStatus("RUNNING");
+        summaryLog.setStartTime(LocalDateTime.now());
+        qualityTaskLogService.saveLog(summaryLog);
+
+        return summaryLog.getId();
+    }
+
+    /**
+     * 执行任务关联的所有规则并根据结果更新汇总日志状态。
+     * <p>
+     * 供异步触发场景使用：调用方需先通过 {@link #createRunningSummaryLog} 创建并持久化 RUNNING 汇总日志，
+     * 再把本方法提交到异步线程池。全部规则执行完后根据结果更新汇总日志：
+     * <ul>
+     *   <li>所有规则 SUCCESS → SUCCESS</li>
+     *   <li>存在 FAILED → FAILED</li>
+     *   <li>存在 WARNING（且无 FAILED）→ WARNING</li>
+     *   <li>无规则 → SUCCESS（空任务）</li>
+     * </ul>
+     * 异常被内部捕获并更新汇总日志为 FAILED，不向外抛（因为可能运行在异步线程中）。
+     *
+     * @param taskId       任务 ID
+     * @param summaryLogId 已存在的 RUNNING 汇总日志 ID
+     * @return 所有规则的任务日志列表
+     */
+    public List<QualityTaskLog> executeTaskAndUpdateSummary(Long taskId, Long summaryLogId) {
+        long startMs = System.currentTimeMillis();
+        QualityTaskLog summaryLog = qualityTaskLogService.getById(summaryLogId);
         List<QualityTaskLog> logs = new ArrayList<>();
-        String ruleIds = task.getRuleIds();
-        if (!StringUtils.hasText(ruleIds)) {
-            log.warn("质量检查任务没有关联规则，taskId={}", taskId);
+
+        try {
+            // 1. 查任务（createRunningSummaryLog 已校验存在并更新 lastExecuteTime，此处仅取规则列表）
+            QualityTask task = qualityTaskService.getById(taskId);
+            String ruleIds = task.getRuleIds();
+            if (!StringUtils.hasText(ruleIds)) {
+                log.warn("质量检查任务没有关联规则，taskId={}", taskId);
+            } else {
+                // 2. 解析 rule_ids（逗号分隔），逐个查 QualityRule 并执行
+                String[] idArr = ruleIds.split(",");
+                for (String rid : idArr) {
+                    String trimmed = rid.trim();
+                    if (!StringUtils.hasText(trimmed)) {
+                        continue;
+                    }
+                    Long ruleId;
+                    try {
+                        ruleId = Long.parseLong(trimmed);
+                    } catch (NumberFormatException e) {
+                        log.warn("质量任务关联规则ID非法，taskId={}, ruleId={}", taskId, trimmed);
+                        continue;
+                    }
+
+                    // 查规则，不存在时记录 FAILED 日志
+                    QualityRule rule;
+                    try {
+                        rule = qualityRuleService.getById(ruleId);
+                    } catch (BusinessException e) {
+                        log.warn("质量规则不存在，taskId={}, ruleId={}", taskId, ruleId);
+                        QualityTaskLog failedLog = new QualityTaskLog();
+                        failedLog.setTaskId(taskId);
+                        failedLog.setRuleId(ruleId);
+                        failedLog.setCheckStatus("FAILED");
+                        failedLog.setErrorMessage("规则不存在");
+                        LocalDateTime now = LocalDateTime.now();
+                        failedLog.setStartTime(now);
+                        failedLog.setEndTime(now);
+                        qualityTaskLogService.saveLog(failedLog);
+                        logs.add(failedLog);
+                        continue;
+                    }
+
+                    // 3. 执行单条规则
+                    QualityTaskLog taskLog = executeRule(rule, taskId);
+                    logs.add(taskLog);
+                }
+            }
+
+            // 4. 根据结果更新汇总日志
+            summaryLog.setCheckStatus(determineSummaryStatus(logs));
+            summaryLog.setEndTime(LocalDateTime.now());
+            summaryLog.setCostMs(System.currentTimeMillis() - startMs);
+            summaryLog.setErrorMessage(buildSummaryMessage(logs));
+            qualityTaskLogService.updateById(summaryLog);
+
+            log.info("质量检查任务执行完成，taskId={}, 规则数={}", taskId, logs.size());
+            return logs;
+        } catch (Exception e) {
+            log.error("质量检查任务执行失败，taskId={}", taskId, e);
+            summaryLog.setCheckStatus("FAILED");
+            summaryLog.setErrorMessage(e.getMessage());
+            summaryLog.setEndTime(LocalDateTime.now());
+            summaryLog.setCostMs(System.currentTimeMillis() - startMs);
+            qualityTaskLogService.updateById(summaryLog);
             return logs;
         }
+    }
 
-        // 3. 解析 rule_ids（逗号分隔），逐个查 QualityRule 并执行
-        String[] idArr = ruleIds.split(",");
-        for (String rid : idArr) {
-            String trimmed = rid.trim();
-            if (!StringUtils.hasText(trimmed)) {
-                continue;
-            }
-            Long ruleId;
-            try {
-                ruleId = Long.parseLong(trimmed);
-            } catch (NumberFormatException e) {
-                log.warn("质量任务关联规则ID非法，taskId={}, ruleId={}", taskId, trimmed);
-                continue;
-            }
-
-            // 查规则，不存在时记录 FAILED 日志
-            QualityRule rule;
-            try {
-                rule = qualityRuleService.getById(ruleId);
-            } catch (BusinessException e) {
-                log.warn("质量规则不存在，taskId={}, ruleId={}", taskId, ruleId);
-                QualityTaskLog failedLog = new QualityTaskLog();
-                failedLog.setTaskId(taskId);
-                failedLog.setRuleId(ruleId);
-                failedLog.setCheckStatus("FAILED");
-                failedLog.setErrorMessage("规则不存在");
-                LocalDateTime now = LocalDateTime.now();
-                failedLog.setStartTime(now);
-                failedLog.setEndTime(now);
-                qualityTaskLogService.saveLog(failedLog);
-                logs.add(failedLog);
-                continue;
-            }
-
-            // 4. 执行单条规则
-            QualityTaskLog taskLog = executeRule(rule, taskId);
-            logs.add(taskLog);
+    /**
+     * 根据单规则日志列表判定任务级汇总状态。
+     * <ul>
+     *   <li>无规则 → SUCCESS（空任务）</li>
+     *   <li>存在 FAILED → FAILED（失败优先）</li>
+     *   <li>存在 WARNING（且无 FAILED）→ WARNING</li>
+     *   <li>全部 SUCCESS → SUCCESS</li>
+     * </ul>
+     */
+    private String determineSummaryStatus(List<QualityTaskLog> logs) {
+        if (logs.isEmpty()) {
+            return "SUCCESS";
         }
+        boolean hasFailed = false;
+        boolean hasWarning = false;
+        for (QualityTaskLog taskLog : logs) {
+            String status = taskLog.getCheckStatus();
+            if ("FAILED".equals(status)) {
+                hasFailed = true;
+            } else if ("WARNING".equals(status)) {
+                hasWarning = true;
+            }
+        }
+        if (hasFailed) {
+            return "FAILED";
+        }
+        if (hasWarning) {
+            return "WARNING";
+        }
+        return "SUCCESS";
+    }
 
-        log.info("质量检查任务执行完成，taskId={}, 规则数={}", taskId, logs.size());
-        return logs;
+    /**
+     * 构建汇总信息：总规则数 / 成功 / 失败 / 告警 计数。
+     */
+    private String buildSummaryMessage(List<QualityTaskLog> logs) {
+        long success = logs.stream().filter(l -> "SUCCESS".equals(l.getCheckStatus())).count();
+        long failed = logs.stream().filter(l -> "FAILED".equals(l.getCheckStatus())).count();
+        long warning = logs.stream().filter(l -> "WARNING".equals(l.getCheckStatus())).count();
+        return String.format("总规则数:%d, 成功:%d, 失败:%d, 告警:%d", logs.size(), success, failed, warning);
     }
 
     /**

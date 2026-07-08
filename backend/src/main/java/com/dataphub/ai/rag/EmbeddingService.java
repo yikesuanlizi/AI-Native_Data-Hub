@@ -1,6 +1,7 @@
 package com.dataphub.ai.rag;
 
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * 文本向量化服务
@@ -26,12 +27,12 @@ public interface EmbeddingService {
     float[] embed(String text);
 
     /**
-     * 批量生成向量
+     * 批量生成向量（异步执行，走 ragExecutor 线程池）
      *
      * @param texts 文本列表
-     * @return 向量列表（与输入一一对应）
+     * @return 向量列表（与输入一一对应），通过 CompletableFuture 异步返回
      */
-    List<float[]> embedBatch(List<String> texts);
+    CompletableFuture<List<float[]>> embedBatch(List<String> texts);
 
     /**
      * 向量维度

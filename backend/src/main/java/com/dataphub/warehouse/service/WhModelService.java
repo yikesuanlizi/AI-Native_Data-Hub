@@ -45,9 +45,13 @@ public interface WhModelService extends IService<WhModel> {
     void delete(Long id);
 
     /**
-     * 执行 DDL：实际执行模型 build_sql（多条分号分隔），并记录 DDL 执行历史
+     * 执行 DDL：同步创建 RUNNING 状态历史记录并返回其 historyId，实际 DDL 执行在 aiExecutor 线程池异步进行。
+     * 前端可凭返回的 historyId 轮询 DDL 历史状态（SUCCESS/FAILED）。
+     *
+     * @param id 数仓模型 ID
+     * @return RUNNING 状态 DDL 历史记录 ID
      */
-    void executeDdl(Long id);
+    Long executeDdl(Long id);
 
     /**
      * 按分层类型查询模型列表

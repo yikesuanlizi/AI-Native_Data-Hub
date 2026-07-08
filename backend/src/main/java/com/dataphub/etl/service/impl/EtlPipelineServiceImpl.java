@@ -12,8 +12,13 @@ import com.dataphub.etl.mapper.EtlPipelineMapper;
 import com.dataphub.etl.service.EtlPipelineService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
+
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 
 /**
  * ETL 流水线服务实现
@@ -26,6 +31,14 @@ import org.springframework.util.StringUtils;
 public class EtlPipelineServiceImpl extends ServiceImpl<EtlPipelineMapper, EtlPipeline> implements EtlPipelineService {
 
     private final EtlExecutionEngine executionEngine;
+
+    /**
+     * AI 调用线程池：用于异步触发 ETL 流水线执行（fire-and-forget）
+     * 线程池已挂载 TenantContextTaskDecorator，会自动把租户上下文传递到异步线程
+     */
+    @Autowired
+    @Qualifier("aiExecutor")
+    private Executor aiExecutor;
 
     @Override
     public PageResult<EtlPipeline> list(int pageNum, int pageSize, String keyword, Integer status) {
@@ -85,13 +98,23 @@ public class EtlPipelineServiceImpl extends ServiceImpl<EtlPipelineMapper, EtlPi
         if (existing == null) {
             throw new BusinessException(ResultCode.NOT_FOUND.getCode(), "ETL 流水线不存在");
         }
-        // 先启用流水线
+        // 先启用流水线（同步落库，保证后续异步执行时状态已生效）
         EtlPipeline update = new EtlPipeline();
         update.setId(id);
         update.setStatus(1);
         baseMapper.updateById(update);
-        // 触发实际执行（同步）
-        executionEngine.executePipeline(id, "MANUAL");
+        // 异步触发实际执行（fire-and-forget）：提交到 aiExecutor 线程池，避免阻塞 Tomcat 主线程
+        // aiExecutor 已挂载 TenantContextTaskDecorator，会自动把租户上下文传递到异步线程
+        // 执行状态通过 etl_task 表记录，前端可查询 ETL 执行日志接口获取进度
+        CompletableFuture.runAsync(() -> {
+            try {
+                executionEngine.executePipeline(id, "MANUAL");
+            } catch (Exception e) {
+                // 引擎内部已对业务异常落库（task 状态置为 FAILED 并写入 error_message），
+                // 此处仅兜底记录未预期异常，避免被 CompletableFuture 静默吞掉
+                log.error("ETL 流水线异步执行异常: pipelineId={}", id, e);
+            }
+        }, aiExecutor);
     }
 
     @Override

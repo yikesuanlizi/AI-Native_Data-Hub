@@ -1,12 +1,14 @@
 package com.dataphub.ai.rag;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * 文本向量化服务实现
@@ -54,12 +56,13 @@ public class EmbeddingServiceImpl implements EmbeddingService {
     }
 
     @Override
-    public List<float[]> embedBatch(List<String> texts) {
+    @Async("ragExecutor")
+    public CompletableFuture<List<float[]>> embedBatch(List<String> texts) {
         List<float[]> results = new ArrayList<>(texts.size());
         for (String text : texts) {
             results.add(embed(text));
         }
-        return results;
+        return CompletableFuture.completedFuture(results);
     }
 
     @Override

@@ -77,14 +77,16 @@ public class RagController {
     /**
      * 触发全量向量化
      * <p>
-     * Phase 6.1 端点：扫描 embeddingStatus=0 的知识条目，向量化后写入向量库
+     * Phase 6.1 端点：扫描 embeddingStatus=0 的知识条目，向量化后写入向量库。
+     * KnowledgeIngestService.ingestAll 为 @Async 方法，实际向量化在 ragExecutor 线程池执行，
+     * 这里通过 .join() 等待结果以保持 REST 响应语义。
      */
     @PostMapping("/ingest")
     public R<Map<String, Integer>> ingestAll() {
         if (knowledgeIngestService == null) {
             return R.ok(new HashMap<>());
         }
-        return R.ok(knowledgeIngestService.ingestAll());
+        return R.ok(knowledgeIngestService.ingestAll().join());
     }
 
     /**

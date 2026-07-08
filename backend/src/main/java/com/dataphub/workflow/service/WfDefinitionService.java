@@ -53,8 +53,13 @@ public interface WfDefinitionService extends IService<WfDefinition> {
     WfDefinition copy(Long id);
 
     /**
-     * 手动触发执行工作流（MANUAL 触发）
+     * 手动触发执行工作流（MANUAL 触发）。
+     * <p>
+     * 同步创建 RUNNING 实例并落库后立即返回实例 ID，实际节点执行异步进行。
+     *
+     * @param id 工作流定义 ID
+     * @return 新创建的 RUNNING 实例 ID，供前端轮询进度
      */
-    void execute(Long id);
+    Long execute(Long id);
 
 }
