@@ -34,18 +34,18 @@ public class QualityTaskServiceImpl extends ServiceImpl<QualityTaskMapper, Quali
 
     private final QualityTaskLogMapper qualityTaskLogMapper;
     private final QualityExecutionEngine executionEngine;
-    /** AI 调用线程池，用于异步执行质量检查任务，避免阻塞 Tomcat 主线程 */
-    private final Executor aiExecutor;
+    /** 执行引擎线程池，用于异步执行质量检查任务，避免阻塞 Tomcat 主线程 */
+    private final Executor engineExecutor;
 
     /**
      * QualityExecutionEngine 反向注入 QualityTaskService，用 @Lazy 打破循环依赖。
      */
     public QualityTaskServiceImpl(QualityTaskLogMapper qualityTaskLogMapper,
                                   @Lazy QualityExecutionEngine executionEngine,
-                                  @Qualifier("aiExecutor") Executor aiExecutor) {
+                                  @Qualifier("engineExecutor") Executor engineExecutor) {
         this.qualityTaskLogMapper = qualityTaskLogMapper;
         this.executionEngine = executionEngine;
-        this.aiExecutor = aiExecutor;
+        this.engineExecutor = engineExecutor;
     }
 
     @Override
@@ -104,14 +104,26 @@ public class QualityTaskServiceImpl extends ServiceImpl<QualityTaskMapper, Quali
 
     @Override
     public Long execute(Long id) {
+        QualityTask task = baseMapper.selectById(id);
+        if (task == null) {
+            throw new BusinessException(ResultCode.NOT_FOUND.getCode(), "质量检查任务不存在");
+        }
+        // 并发保护：检查是否已有 RUNNING/PENDING 状态的未完成任务
+        LambdaQueryWrapper<QualityTaskLog> runningWrapper = new LambdaQueryWrapper<>();
+        runningWrapper.eq(QualityTaskLog::getTaskId, id)
+                .in(QualityTaskLog::getCheckStatus, "RUNNING", "PENDING");
+        Long runningCount = qualityTaskLogMapper.selectCount(runningWrapper);
+        if (runningCount != null && runningCount > 0) {
+            throw new BusinessException(ResultCode.PARAM_ERROR.getCode(), "任务已有正在执行的实例，请等待完成后再触发");
+        }
         // 先同步创建 RUNNING 汇总日志并落库（同时更新 lastExecuteTime），拿到 summaryLogId 立即返回给前端；
-        // 再把实际规则执行提交到 aiExecutor 异步线程池，避免阻塞 Tomcat 主线程。
-        // aiExecutor 已挂载 TenantContextTaskDecorator，租户上下文会自动传递到异步线程。
+        // 再把实际规则执行提交到 engineExecutor 异步线程池，避免阻塞 Tomcat 主线程。
+        // engineExecutor 已挂载 TenantContextTaskDecorator，租户上下文会自动传递到异步线程。
         // 执行进度与结果通过 GET /api/quality/task/{taskId}/logs 接口轮询 QualityTaskLog 获取。
         // 说明：QualityTask.status 为启用/禁用语义（1/0），任务执行状态由
         // QualityTaskLog.checkStatus（RUNNING/SUCCESS/WARNING/FAILED）体现。
         Long summaryLogId = executionEngine.createRunningSummaryLog(id);
-        CompletableFuture.runAsync(() -> executionEngine.executeTaskAndUpdateSummary(id, summaryLogId), aiExecutor);
+        CompletableFuture.runAsync(() -> executionEngine.executeTaskAndUpdateSummary(id, summaryLogId), engineExecutor);
         return summaryLogId;
     }
 

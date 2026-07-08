@@ -38,11 +38,11 @@ public class WhModelServiceImpl extends ServiceImpl<WhModelMapper, WhModel> impl
     private final WhExecutionEngine whExecutionEngine;
 
     /**
-     * AI 调用线程池：数仓 DDL 异步执行专用，已挂载 TenantContextTaskDecorator 传递租户上下文
+     * 执行引擎线程池：数仓 DDL 异步执行专用，已挂载 TenantContextTaskDecorator 传递租户上下文
      */
     @Autowired
-    @Qualifier("aiExecutor")
-    private Executor aiExecutor;
+    @Qualifier("engineExecutor")
+    private Executor engineExecutor;
 
     @Override
     public PageResult<WhModel> list(int pageNum, int pageSize, String keyword, String layerType, Integer status) {
@@ -117,11 +117,23 @@ public class WhModelServiceImpl extends ServiceImpl<WhModelMapper, WhModel> impl
 
     @Override
     public Long executeDdl(Long id) {
+        WhModel model = baseMapper.selectById(id);
+        if (model == null) {
+            throw new BusinessException(ResultCode.NOT_FOUND.getCode(), "数仓模型不存在");
+        }
+        // 并发保护：检查是否已有 RUNNING/PENDING 状态的未完成 DDL
+        LambdaQueryWrapper<WhDdlHistory> runningWrapper = new LambdaQueryWrapper<>();
+        runningWrapper.eq(WhDdlHistory::getModelId, id)
+                .in(WhDdlHistory::getExecuteStatus, "RUNNING", "PENDING");
+        long runningCount = whDdlHistoryService.count(runningWrapper);
+        if (runningCount > 0) {
+            throw new BusinessException(ResultCode.PARAM_ERROR.getCode(), "模型已有正在执行的 DDL 任务，请等待完成后再触发");
+        }
         // 1. 同步创建一条 RUNNING 状态的 DDL 历史记录并持久化，让 HTTP 请求立即响应（不等待执行完成）
         WhDdlHistory history = whExecutionEngine.createRunningHistory(id);
-        // 2. 实际 DDL 执行提交到 aiExecutor 线程池异步运行，完成后回写历史记录最终状态（SUCCESS/FAILED）
+        // 2. 实际 DDL 执行提交到 engineExecutor 线程池异步运行，完成后回写历史记录最终状态（SUCCESS/FAILED）
         //    使用 CompletableFuture.runAsync 而非 @Async，避免代理自调用问题，且 TenantContextTaskDecorator 仍生效
-        CompletableFuture.runAsync(() -> whExecutionEngine.executeDdlAndUpdateHistory(history), aiExecutor);
+        CompletableFuture.runAsync(() -> whExecutionEngine.executeDdlAndUpdateHistory(history), engineExecutor);
         // 3. 立即返回 RUNNING 历史记录 ID，前端可凭此轮询历史状态
         return history.getId();
     }

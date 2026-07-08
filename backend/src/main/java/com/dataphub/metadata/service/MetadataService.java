@@ -73,7 +73,7 @@ public class MetadataService {
     }
 
     /**
-     * 全量同步数据源元数据（异步执行，走 ragExecutor 线程池）。
+     * 全量同步数据源元数据（异步执行，走 engineExecutor 线程池）。
      * <p>
      * 注意：
      * 1. 该方法被 MetadataController 直接调用（外部 Bean），@Async 可正常生效；
@@ -83,7 +83,7 @@ public class MetadataService {
      *    DatabaseMetaData 接口未提供 setQueryTimeout，无法为其设置查询超时；
      *    Connection 也没有 setQueryTimeout（仅 Statement 有），故此处不强制设置。
      */
-    @Async("ragExecutor")
+    @Async("engineExecutor")
     public CompletableFuture<Void> syncMetadata(Long datasourceId) {
         DataSource ds = dataSourceMapper.selectById(datasourceId);
         if (ds == null) {

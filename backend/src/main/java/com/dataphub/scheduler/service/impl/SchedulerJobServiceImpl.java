@@ -44,12 +44,12 @@ public class SchedulerJobServiceImpl extends ServiceImpl<SchedulerJobMapper, Sch
     private final SchedulerExecutionEngine schedulerExecutionEngine;
 
     /**
-     * AI 调用线程池：用于异步执行手动触发的调度任务（fire-and-forget）
+     * 执行引擎线程池：用于异步执行手动触发的调度任务（fire-and-forget）
      * 线程池已挂载 TenantContextTaskDecorator，会自动把租户上下文传递到异步线程
      */
     @Autowired
-    @Qualifier("aiExecutor")
-    private Executor aiExecutor;
+    @Qualifier("engineExecutor")
+    private Executor engineExecutor;
 
     @Override
     public PageResult<SchedulerJob> list(int pageNum, int pageSize, String keyword, String jobType, String jobGroup, Integer status) {
@@ -160,11 +160,19 @@ public class SchedulerJobServiceImpl extends ServiceImpl<SchedulerJobMapper, Sch
         if (job == null) {
             throw new BusinessException(ResultCode.NOT_FOUND.getCode(), "调度任务不存在");
         }
+        // 并发保护：检查是否已有 RUNNING/PENDING 状态的未完成任务
+        LambdaQueryWrapper<SchedulerLog> runningWrapper = new LambdaQueryWrapper<>();
+        runningWrapper.eq(SchedulerLog::getJobId, id)
+                .in(SchedulerLog::getStatus, "RUNNING", "PENDING");
+        Long runningCount = schedulerLogService.count(runningWrapper);
+        if (runningCount != null && runningCount > 0) {
+            throw new BusinessException(ResultCode.PARAM_ERROR.getCode(), "任务已有正在执行的实例，请等待完成后再触发");
+        }
         // 1. 同步创建一条 RUNNING 状态的日志并持久化，让 HTTP 请求立即响应（不等待执行完成）
         SchedulerLog logEntry = schedulerExecutionEngine.createRunningLog(job, SchedulerExecutionEngine.TRIGGER_MANUAL);
-        // 2. 实际执行任务提交到 aiExecutor 线程池异步运行，完成后回写日志最终状态（SUCCESS/FAILED）
+        // 2. 实际执行任务提交到 engineExecutor 线程池异步运行，完成后回写日志最终状态（SUCCESS/FAILED）
         //    使用 CompletableFuture.runAsync 而非 @Async，避免代理自调用问题，且 TenantContextTaskDecorator 仍生效
-        CompletableFuture.runAsync(() -> schedulerExecutionEngine.executeAndUpdateLog(job, logEntry), aiExecutor);
+        CompletableFuture.runAsync(() -> schedulerExecutionEngine.executeAndUpdateLog(job, logEntry), engineExecutor);
         return logEntry;
     }
 

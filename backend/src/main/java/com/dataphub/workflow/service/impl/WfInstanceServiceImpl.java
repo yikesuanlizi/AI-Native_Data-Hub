@@ -40,10 +40,10 @@ public class WfInstanceServiceImpl extends ServiceImpl<WfInstanceMapper, WfInsta
     @Lazy
     private WfExecutionEngine wfExecutionEngine;
 
-    /** AI 线程池：工作流异步执行专用，已挂载 TenantContextTaskDecorator 传递租户上下文 */
+    /** 执行引擎线程池：工作流异步执行专用，已挂载 TenantContextTaskDecorator 传递租户上下文 */
     @Autowired
-    @Qualifier("aiExecutor")
-    private Executor aiExecutor;
+    @Qualifier("engineExecutor")
+    private Executor engineExecutor;
 
     @Override
     public PageResult<WfInstance> list(int pageNum, int pageSize, Long wfId, String status, String triggerType) {
@@ -92,11 +92,19 @@ public class WfInstanceServiceImpl extends ServiceImpl<WfInstanceMapper, WfInsta
         }
         // 基于原实例对应的工作流定义重新执行（触发类型 RETRY）
         Long wfId = existing.getWfId();
+        // 并发保护：检查同一工作流定义下是否已有 RUNNING/PENDING 状态的未完成实例
+        LambdaQueryWrapper<WfInstance> runningWrapper = new LambdaQueryWrapper<>();
+        runningWrapper.eq(WfInstance::getWfId, wfId)
+                .in(WfInstance::getStatus, "RUNNING", "PENDING");
+        Long runningCount = baseMapper.selectCount(runningWrapper);
+        if (runningCount != null && runningCount > 0) {
+            throw new BusinessException(ResultCode.PARAM_ERROR.getCode(), "工作流已有正在执行的实例，请等待完成后再重试");
+        }
         // 先同步创建 RUNNING 实例并落库，拿到可轮询的新 instanceId 立即返回给前端；
-        // 再把实际节点执行提交到 aiExecutor 异步线程池，避免阻塞 Tomcat 主线程。
+        // 再把实际节点执行提交到 engineExecutor 异步线程池，避免阻塞 Tomcat 主线程。
         // 租户上下文由 TenantContextTaskDecorator 自动传递到异步线程。
         Long instanceId = wfExecutionEngine.createRunningInstance(wfId, "RETRY");
-        CompletableFuture.runAsync(() -> wfExecutionEngine.executeExistingInstance(instanceId), aiExecutor);
+        CompletableFuture.runAsync(() -> wfExecutionEngine.executeExistingInstance(instanceId), engineExecutor);
         return instanceId;
     }
 

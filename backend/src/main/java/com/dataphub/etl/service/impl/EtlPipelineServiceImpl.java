@@ -8,8 +8,10 @@ import com.dataphub.common.PageResult;
 import com.dataphub.common.ResultCode;
 import com.dataphub.etl.engine.EtlExecutionEngine;
 import com.dataphub.etl.entity.EtlPipeline;
+import com.dataphub.etl.entity.EtlTask;
 import com.dataphub.etl.mapper.EtlPipelineMapper;
 import com.dataphub.etl.service.EtlPipelineService;
+import com.dataphub.etl.service.EtlTaskService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,14 +33,15 @@ import java.util.concurrent.Executor;
 public class EtlPipelineServiceImpl extends ServiceImpl<EtlPipelineMapper, EtlPipeline> implements EtlPipelineService {
 
     private final EtlExecutionEngine executionEngine;
+    private final EtlTaskService etlTaskService;
 
     /**
-     * AI 调用线程池：用于异步触发 ETL 流水线执行（fire-and-forget）
+     * 执行引擎线程池：用于异步触发 ETL 流水线执行（fire-and-forget）
      * 线程池已挂载 TenantContextTaskDecorator，会自动把租户上下文传递到异步线程
      */
     @Autowired
-    @Qualifier("aiExecutor")
-    private Executor aiExecutor;
+    @Qualifier("engineExecutor")
+    private Executor engineExecutor;
 
     @Override
     public PageResult<EtlPipeline> list(int pageNum, int pageSize, String keyword, Integer status) {
@@ -98,13 +101,21 @@ public class EtlPipelineServiceImpl extends ServiceImpl<EtlPipelineMapper, EtlPi
         if (existing == null) {
             throw new BusinessException(ResultCode.NOT_FOUND.getCode(), "ETL 流水线不存在");
         }
+        // 并发保护：检查是否已有 RUNNING/PENDING 状态的未完成任务
+        LambdaQueryWrapper<EtlTask> runningWrapper = new LambdaQueryWrapper<>();
+        runningWrapper.eq(EtlTask::getPipelineId, id)
+                .in(EtlTask::getStatus, "RUNNING", "PENDING");
+        long runningCount = etlTaskService.count(runningWrapper);
+        if (runningCount > 0) {
+            throw new BusinessException(ResultCode.PARAM_ERROR.getCode(), "流水线已有正在执行的任务，请等待完成后再触发");
+        }
         // 先启用流水线（同步落库，保证后续异步执行时状态已生效）
         EtlPipeline update = new EtlPipeline();
         update.setId(id);
         update.setStatus(1);
         baseMapper.updateById(update);
-        // 异步触发实际执行（fire-and-forget）：提交到 aiExecutor 线程池，避免阻塞 Tomcat 主线程
-        // aiExecutor 已挂载 TenantContextTaskDecorator，会自动把租户上下文传递到异步线程
+        // 异步触发实际执行（fire-and-forget）：提交到 engineExecutor 线程池，避免阻塞 Tomcat 主线程
+        // engineExecutor 已挂载 TenantContextTaskDecorator，会自动把租户上下文传递到异步线程
         // 执行状态通过 etl_task 表记录，前端可查询 ETL 执行日志接口获取进度
         CompletableFuture.runAsync(() -> {
             try {
@@ -114,7 +125,7 @@ public class EtlPipelineServiceImpl extends ServiceImpl<EtlPipelineMapper, EtlPi
                 // 此处仅兜底记录未预期异常，避免被 CompletableFuture 静默吞掉
                 log.error("ETL 流水线异步执行异常: pipelineId={}", id, e);
             }
-        }, aiExecutor);
+        }, engineExecutor);
     }
 
     @Override

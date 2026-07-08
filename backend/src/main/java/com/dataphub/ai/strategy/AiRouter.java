@@ -9,6 +9,7 @@ import com.dataphub.ai.skills.SkillInput;
 import com.dataphub.ai.skills.SkillOutput;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -16,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
@@ -31,6 +33,9 @@ public class AiRouter {
     private final FallbackManager fallbackManager;
     private final ModelConfigService modelConfigService;
     private final AiCallRecordService aiCallRecordService;
+
+    @Qualifier("aiExecutor")
+    private final Executor aiExecutor;
 
     @Value("${datahub.ai.enabled:false}")
     private boolean aiEnabled;
@@ -167,7 +172,7 @@ public class AiRouter {
                 return null;
             }
             CompletableFuture<SkillOutput> future = CompletableFuture.supplyAsync(() ->
-                    skill.execute(input, modelConfig)
+                    skill.execute(input, modelConfig), aiExecutor
             );
             return future.orTimeout(LLM_TIMEOUT_SECONDS, TimeUnit.SECONDS).exceptionally(ex -> {
                 if (ex.getCause() instanceof TimeoutException) {
@@ -205,7 +210,7 @@ public class AiRouter {
             log.debug("尝试小模型执行 Skill: {}, 模型: {}", skillName, smallModel.getModelName());
             // 复用 trySkill 的超时保护模式：supplyAsync + orTimeout(60s) + exceptionally
             CompletableFuture<SkillOutput> future = CompletableFuture.supplyAsync(() ->
-                    skill.execute(input, smallModel)
+                    skill.execute(input, smallModel), aiExecutor
             );
             return future.orTimeout(LLM_TIMEOUT_SECONDS, TimeUnit.SECONDS).exceptionally(ex -> {
                 if (ex.getCause() instanceof TimeoutException) {

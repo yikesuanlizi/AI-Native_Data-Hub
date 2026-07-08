@@ -22,6 +22,7 @@ import java.util.concurrent.ThreadPoolExecutor;
  *   <li>ragExecutor：RAG 检索/向量化专用（CPU 密集型）</li>
  *   <li>logExecutor：日志写入专用（IO 密集型）</li>
  *   <li>mcpExecutor：MCP 远程调用专用（IO 密集型）</li>
+ *   <li>engineExecutor：执行引擎专用（ETL/工作流/调度/质量/数仓DDL，重量级长任务）</li>
  * </ul>
  *
  * @author DataHub
@@ -43,6 +44,8 @@ public class AsyncExecutorConfig {
     private PoolConfig logPool = new PoolConfig(2, 4, 500, "log-");
     /** MCP 远程调用线程池配置 */
     private PoolConfig mcp = new PoolConfig(2, 8, 100, "mcp-");
+    /** 执行引擎线程池配置（ETL/工作流/调度/质量/数仓DDL） */
+    private PoolConfig engine = new PoolConfig(4, 16, 200, "engine-");
 
     @lombok.Data
     public static class PoolConfig {
@@ -93,6 +96,14 @@ public class AsyncExecutorConfig {
         return buildExecutor(mcp, "mcpExecutor");
     }
 
+    /**
+     * 执行引擎线程池（ETL/工作流/调度/质量/数仓DDL）
+     */
+    @Bean("engineExecutor")
+    public Executor engineExecutor() {
+        return buildExecutor(engine, "engineExecutor");
+    }
+
     private Executor buildExecutor(PoolConfig cfg, String name) {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
         executor.setCorePoolSize(cfg.getCore());
@@ -120,5 +131,7 @@ public class AsyncExecutorConfig {
     public void setLogPool(PoolConfig logPool) { this.logPool = logPool; }
     public PoolConfig getMcp() { return mcp; }
     public void setMcp(PoolConfig mcp) { this.mcp = mcp; }
+    public PoolConfig getEngine() { return engine; }
+    public void setEngine(PoolConfig engine) { this.engine = engine; }
 
 }
